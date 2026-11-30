@@ -106,21 +106,23 @@ class RouletteController:
             print("⚠ У бота нет права писать в этот канал.", flush=True)
             return
 
+        me = await self._bot_member(guild)
         missing, bad = [], []
         for rid in role_ids:
             role = guild.get_role(rid)
             if role is None:
                 missing.append(str(rid))
-            elif not role.is_assignable():
+            elif not self._can_give(me, role):
                 bad.append(f"{role.name} ({rid})")
         if missing:
             print(f"⚠ На сервере нет ролей с ID: {', '.join(missing)}. Рулетка не открыта.", flush=True)
             return
         if bad:
-            print("⚠ Бот не может выдать роли (они выше роли бота в списке ролей или системные): "
-                  + ", ".join(bad) + ". Рулетка не открыта.", flush=True)
+            top = max((r.position for r in me.roles), default=0)
+            print("⚠ Бот не может выдать роли (они не ниже самой высокой роли бота, позиция "
+                  f"{top}, либо системные): " + ", ".join(bad) + ". Рулетка не открыта.", flush=True)
             return
-        if not guild.me.guild_permissions.manage_roles:
+        if not me.guild_permissions.manage_roles:
             print("⚠ У бота нет права «Управление ролями». Рулетка не открыта.", flush=True)
             return
 
@@ -170,6 +172,25 @@ class RouletteController:
         roles = [guild.get_role(rid) for rid in role_ids]
         return [r for r in roles if r is not None]
 
+    async def _bot_member(self, guild):
+        """Свежий участник-бот прямо из Discord (кэш без интента members может не знать всех его ролей)."""
+        try:
+            return await guild.fetch_member(self.bot.user.id)
+        except discord.HTTPException:
+            return guild.me
+
+    @staticmethod
+    def _can_give(me, role) -> bool:
+        """Может ли бот выдать роль: по реальным ролям бота, а не по кэшу."""
+        if role.is_default() or role.managed:
+            return False
+        if me is None:
+            return False
+        if me.id == me.guild.owner_id:
+            return True
+        top = max((r.position for r in me.roles), default=0)
+        return role.position < top
+
     @staticmethod
     async def _say(interaction: discord.Interaction, text: str):
         """Скрытый ответ: работает и до, и после defer()."""
@@ -205,7 +226,8 @@ class RouletteController:
                 await self._say(interaction, texts["already"])
                 return
 
-            free = [r for r in roles if r.is_assignable()]    # бот может выдать: роль ниже его роли, не системная
+            me = await self._bot_member(guild)
+            free = [r for r in roles if self._can_give(me, r)]
             if not free:
                 await self._say(interaction, "Бот не может выдать эти роли. Сообщите администрации.")
                 return
