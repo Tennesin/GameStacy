@@ -357,6 +357,27 @@ def fridge_text(p) -> str:
     head = f"🧊 **Холодильник** ({len(p.fridge)} из {L.fridge_slots(p)} слотов): "
     return head + ("; ".join(items) if items else "пусто")
 
+def fridge_detail_text(p) -> str:
+    """Подробное содержимое холодильника и сумки (для скрытого окна в магазине)."""
+    cap = L.fridge_slots(p)
+    codes = [c for c in R.INGREDIENTS if c in p.fridge or c in p.bag]
+    used = len(set(p.fridge) | set(p.bag))
+    lines = [f"🧊 **Ваш холодильник** · занято слотов: {used} из {cap}", ""]
+    if not codes:
+        lines.append("Пусто.")
+    for c in codes:
+        ing = R.INGREDIENTS[c]
+        parts = []
+        if p.fridge.get(c):
+            parts.append(f"в холодильнике {L.amount_text(c, p.fridge[c])}")
+        if p.bag.get(c):
+            parts.append(f"в сумке {L.amount_text(c, p.bag[c])}")
+        lines.append(f"• **{ing['title']}** — {', '.join(parts)} · слот до {L.amount_text(c, ing['slot'])}")
+    lines += ["", f"Свободных слотов: {max(0, cap - used)}."]
+    if p.bag:
+        lines.append("🛍 Содержимое сумки попадёт в холодильник, когда вы вернётесь домой.")
+    return "\n".join(lines)
+
 def kitchen_text(p) -> str:
     lvl, left = L.cook_progress(p.cook_xp)
     pk = L.cook_perks(lvl)
@@ -583,7 +604,7 @@ def job_text(p, v, now: datetime) -> str:
         lines.append(f"🚫 Сейчас взять нельзя: {why}")
     return "\n".join(lines)
 
-def myjob_text(p, now: datetime, tz) -> str:
+def myjob_text(p, now: datetime, tz, shift=None) -> str:
     job = p.job
     if job is None:
         lines = ["📑 **Моя работа**",
@@ -591,14 +612,16 @@ def myjob_text(p, now: datetime, tz) -> str:
         if p.job_cooldown and now < p.job_cooldown:
             lines.append(f"Новую постоянную работу можно взять {ts(p.job_cooldown)}.")
         return "\n".join(lines)
-    local = now.astimezone(tz)
     off = ", ".join(WD_NAMES[x] for x in job["days_off"]) or "нет"
-    if local.weekday() in job["days_off"]:
-        today = "сегодня выходной"
-    elif job.get("worked_day") == local.date().isoformat():
-        today = "сегодня вы уже выходили на смену"
-    else:
+    code, why = shift if shift else L.shift_state(p, now, tz)
+    if code == "ok":
         today = "сегодня рабочий день: можно выходить на смену"
+    elif code == "on_shift":
+        today = "вы сейчас на смене"
+    elif code in ("worked", "off"):
+        today = why.rstrip(".").lower()
+    else:
+        today = f"выйти на смену сейчас нельзя: {why[:1].lower() + why[1:]}"
     lvl = L.exp_level(p.exp.get(job["prof"], 0.0))
     lines = [
         f"📑 **Моя работа: {title_of(job['prof'])}**",
@@ -622,7 +645,7 @@ def edu_unlocks(code: str) -> str:
     return ", ".join(pr["title"] for pr in R.PROFESSIONS.values() if code in pr["edu"])
 
 def render(screen: str, p, now: datetime, tz, events: list, note: str = "",
-           jobs=None, vac=None, can: bool = False) -> str:
+           jobs=None, vac=None, can: bool = False, shift=None) -> str:
     """Полный текст сообщения панели для экрана screen."""
     if screen == "menu":
         text = ("💼 **Симулятор рабочего**\n"
@@ -673,7 +696,7 @@ def render(screen: str, p, now: datetime, tz, events: list, note: str = "",
                 f"• После разморозки повторная заморозка доступна через {R.FREEZE_COOLDOWN_DAYS} сут.\n"
                 "• Во время смены, учёбы и лечения заморозка недоступна.")
     elif screen == "myjob":
-        text = myjob_text(p, now, tz)
+        text = myjob_text(p, now, tz, shift)
     elif screen == "quit_confirm":
         text = ("📤 **Уволиться?**\n"
                 f"После ухода новую постоянную работу можно взять только через {R.JOB_HIRE_COOLDOWN_HOURS} ч. "

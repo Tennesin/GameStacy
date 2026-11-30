@@ -20,6 +20,7 @@ class Spec(NamedTuple):
     row: int
     kind: str = "button"          # button / select
     opts: Optional[list] = None   # для select: [(подпись, значение, описание или None)]
+    disabled: bool = False        # для button: показать, но нажать нельзя
 
 # Все возможные элементы по одному разу (для зарегистрированных View)
 ALL_SPECS = [
@@ -50,6 +51,7 @@ ALL_SPECS = [
     Spec("house_go", "Куда переехать?", None, 4, "select"),
     Spec("edu_go", "Чему учиться?", None, 4, "select"),
     Spec("kitchen", "🍳 Кухня", PRIMARY, 0),
+    Spec("fridge_view", "🧊 Холодильник", SECONDARY, 1),
     Spec("buy_do", "🛒 Купить", SUCCESS, 3), Spec("buy_back", "◀ Назад", SECONDARY, 3),
     Spec("buy_qty", "Сколько продуктов?", None, 4, "select"),
     Spec("cook_go", "Что приготовить?", None, 4, "select"),
@@ -69,6 +71,12 @@ def sleep_opts(p) -> list:
             desc += f" · {T.dur(minutes)}"        # выспитесь раньше срока или режим «до полного»
         opts.append((label, value, desc[:100]))
     return opts
+
+SHIFT_LABELS = {
+    "worked": "✅ Смена на сегодня отработана",
+    "off": "🌴 Сегодня выходной",
+    "blocked": "⏸ Выйти на смену сейчас нельзя",
+}
 
 PICK_DO_LABEL = {"ent": "🎭 Пойти", "edu": "📚 Начать учёбу", "course": "🎓 Записаться",
                  "cook": "🍳 Готовить", "house": "🏠 Переехать"}
@@ -181,7 +189,7 @@ def course_opts() -> list:
              f"{T.buff_desc(c['kind'], c['power'])} · {c['hours']} ч · занятие {c['lesson']} ч"[:100])
             for code, c in R.COURSES.items()]
 
-def build_specs(screen: str, p=None, jobs=None, vac=None, can: bool = False) -> list:
+def build_specs(screen: str, p=None, jobs=None, vac=None, can: bool = False, shift=None) -> list:
     """Какие элементы показывать на экране."""
     if screen == "menu":
         return [Spec("career", "💼 Карьера", PRIMARY, 0), Spec("leisure", "🎭 Досуг", PRIMARY, 0),
@@ -198,7 +206,15 @@ def build_specs(screen: str, p=None, jobs=None, vac=None, can: bool = False) -> 
     if screen == "myjob":
         specs = []
         if p is not None and p.job is not None:
-            specs += [Spec("shift_go", "▶ Выйти на смену", SUCCESS, 0), Spec("quit", "📤 Уволиться", DANGER, 0)]
+            code = shift[0] if shift else "ok"
+            if code == "ok":
+                specs.append(Spec("shift_go", "▶ Выйти на смену", SUCCESS, 0))
+            elif code == "on_shift":
+                specs.append(Spec("abort", "🚪 Уйти со смены", DANGER, 0))
+            else:
+                specs.append(Spec("shift_go", SHIFT_LABELS.get(code, SHIFT_LABELS["blocked"]),
+                                  SECONDARY, 0, disabled=True))
+            specs.append(Spec("quit", "📤 Уволиться", DANGER, 0, disabled=(code == "on_shift")))
         return specs + [Spec("career", "◀ Назад", SECONDARY, 1)]
     if screen == "quit_confirm":
         return [Spec("quit_yes", "✅ Да, уволиться", DANGER, 0), Spec("myjob", "Отмена", SECONDARY, 0)]
@@ -211,16 +227,23 @@ def build_specs(screen: str, p=None, jobs=None, vac=None, can: bool = False) -> 
                 Spec("go_super", "🛍 Супермаркет", PRIMARY, 0), Spec("leisure", "◀ Назад", SECONDARY, 1)]
     if screen == "venue" and p is not None and p.venue:
         chunk, page, pages = L.page_slice(L.screen_items(p, "venue"), "venue", p.page)
+        row1 = pager_specs(page, pages, 1)
+        if "ingr" in R.VENUES[p.venue]["cats"]:                 # продукты продаются: можно заглянуть в холодильник
+            row1.append(Spec("fridge_view", "🧊 Холодильник", SECONDARY, 1))
         return ([Spec("buy", "Что купить?", None, 0, "select", venue_opts(p, chunk))]
-                + pager_specs(page, pages, 1)
+                + row1
                 + [Spec("venue_leave", "🚪 Уйти из магазина", SECONDARY, 1)])
     if screen == "buy_confirm" and p is not None and p.venue and p.buy_item:
+        is_ing = p.buy_item in R.INGREDIENTS
         specs, row = [], 0
-        if p.buy_item in R.INGREDIENTS:
+        if is_ing:
             specs.append(Spec("buy_qty", "Сколько продуктов?", None, 0, "select", qty_opts(p)))
             row = 1
-        return specs + [Spec("buy_do", "🛒 Купить", SUCCESS, row),
-                        Spec("buy_back", "◀ Назад", SECONDARY, row)]
+        specs += [Spec("buy_do", "🛒 Купить", SUCCESS, row),
+                  Spec("buy_back", "◀ Назад", SECONDARY, row)]
+        if is_ing:
+            specs.append(Spec("fridge_view", "🧊 Холодильник", SECONDARY, row))
+        return specs
     if screen == "ent":
         chunk, page, pages = L.page_slice(L.screen_items(p, "ent"), "ent", p.page)
         return ([Spec("ent_go", "Куда пойти?", None, 0, "select", ent_opts(p, chunk))]
@@ -305,7 +328,8 @@ class PanelView(discord.ui.View):
                 sel.callback = self._make_select(s.action, sel)
                 self.add_item(sel)
             else:
-                btn = discord.ui.Button(label=s.label, style=s.style, custom_id=f"wrk:{s.action}", row=row)
+                btn = discord.ui.Button(label=s.label, style=s.style, custom_id=f"wrk:{s.action}",
+                                        row=row, disabled=s.disabled)
                 btn.callback = self._make_button(s.action)
                 self.add_item(btn)
 

@@ -827,6 +827,21 @@ def can_start_shift(p: Player, now: datetime, tz: tzinfo) -> tuple:
         return False, f"Не хватает денег на проезд ({2 * job['fare']} м. туда и обратно)."
     return True, ""
 
+def shift_state(p: Player, now: datetime, tz: tzinfo) -> tuple:
+    """Состояние кнопки «Выйти на смену»."""
+    job = p.job
+    if job is None:
+        return "no_job", "У вас нет постоянной работы."
+    if p.act is not None and p.act.get("career"):
+        return "on_shift", "Вы сейчас на смене."
+    local = now.astimezone(tz)
+    if job.get("worked_day") == local.date().isoformat():
+        return "worked", "Сегодня вы уже выходили на смену."
+    if local.weekday() in job["days_off"]:
+        return "off", "Сегодня у вас выходной."
+    ok, why = can_start_shift(p, now, tz)
+    return ("ok", "") if ok else ("blocked", why)
+
 def start_shift(p: Player, now: datetime, tz: tzinfo) -> tuple:
     """Смена по договору: дорога, работа, дорога домой. Метка perm нужна для прогулов и премии."""
     ok, why = can_start_shift(p, now, tz)

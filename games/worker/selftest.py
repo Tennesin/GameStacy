@@ -509,6 +509,17 @@ def test_permanent():
     assert L.Player.restore(json.loads(json.dumps(p.snapshot()))).snapshot() == p.snapshot()
     print("постоянная работа: OK")
 
+def test_shift_state():
+    p = L.new_player(1, T0)
+    assert L.shift_state(p, T0, TZ)[0] == "no_job"
+    L.sign_contract(p, make_perm(), T0, TZ)
+    assert L.shift_state(p, T0, TZ)[0] == "ok"
+    assert L.start_shift(p, T0, TZ)[0]
+    assert L.shift_state(p, T0, TZ)[0] == "on_shift"
+    L.catch_up(p, at(8), TZ)
+    assert L.shift_state(p, at(8), TZ)[0] == "worked"
+    print("состояние кнопки смены: OK")
+
 # ---------- Этап 5 ----------
 
 def test_education():
@@ -818,6 +829,7 @@ def main():
     test_leisure()
     test_snapshot_stage2()
     test_permanent()
+    test_shift_state()
     test_education()
     test_kitchen()
     test_info()

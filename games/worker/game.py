@@ -16,7 +16,7 @@ from . import market as M
 from . import rules as R
 from .console import console_work
 from .storage import StorageRegistry
-from .texts import money, render
+from .texts import fridge_detail_text, money, render
 from .views import ConfirmView, PanelView, build_specs, persistent_views
 from .info import open_info
 
@@ -63,6 +63,10 @@ class WorkerController:
                     "Это панель другого игрока. Откройте свою командой /work.", ephemeral=True)
                 return
 
+        if action == "fridge_view":                     # только просмотр
+            await self._show_fridge(interaction)
+            return
+
         screen, text, specs, problem = await self._process(interaction, action, value)
 
         if screen in CONFIRM_YES:                       # подтверждение видит только сам игрок
@@ -78,6 +82,18 @@ class WorkerController:
             await interaction.response.edit_message(content=text, view=view)
         if problem:                                     # причина провала: только нажавшему
             await self._hint(interaction, problem)
+
+    async def _show_fridge(self, interaction: discord.Interaction):
+        """Скрытое окно с содержимым холодильника."""
+        uid, gid = interaction.user.id, interaction.guild_id
+        async with self.locks[(gid, uid)]:
+            # Внутри блока нет await: подключение не вытеснится из кэша
+            store = self.registry.get(gid)
+            now = self.bot.clock.now()
+            p = store.get_player(uid) or L.new_player(uid, now)
+            L.catch_up(p, now, TZ)
+            text = fridge_detail_text(p)
+        await interaction.response.send_message(text, ephemeral=True)
 
     @staticmethod
     async def _hint(interaction: discord.Interaction, text: str):
@@ -157,13 +173,15 @@ class WorkerController:
             p.list_screen = None
 
     def _context(self, store, screen: str, p: L.Player, now) -> dict:
-        """Данные рынка вакансий для отрисовки экрана."""
+        """Данные рынка вакансий и состояния смены для отрисовки экрана."""
         ts = int(now.timestamp())
         if screen == "jobs":
             return {"jobs": store.list_vacancies(ts)}
         if screen == "job":
             v = store.get_vacancy(p.view_vac) if p.view_vac else None
             return {"vac": v, "can": L.can_take(p, v, ts)[0]}
+        if screen == "myjob":
+            return {"shift": L.shift_state(p, now, TZ)}
         return {}
 
     def _apply(self, store, p: L.Player, action: str, value, now, events: list) -> tuple:
