@@ -4,10 +4,10 @@ import discord
 from core.errors import is_expired, report_error
 
 class RouletteView(discord.ui.View):
-    def __init__(self, ctrl, session_id: int):
+    def __init__(self, ctrl, session_id: int, label: str = "Играть", emoji: str = "🎰"):
         super().__init__(timeout=None)
         self.ctrl, self.session_id = ctrl, session_id
-        btn = discord.ui.Button(label="Играть", emoji="🎰", style=discord.ButtonStyle.success,
+        btn = discord.ui.Button(label=label, emoji=emoji or None, style=discord.ButtonStyle.success,
                                 custom_id=f"rr:{session_id}:play")
         btn.callback = self._on_play
         self.add_item(btn)

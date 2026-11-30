@@ -1,15 +1,16 @@
-"""Контроллер рулетки ролей: запуск, выдача случайной роли, список выданных ролей, восстановление кнопок."""
+"""Контроллер рулетки ролей: запуск из консоли, выдача случайной роли, список выданных ролей,
+восстановление кнопок. Роли и набор текстов хранятся в базе вместе с рулеткой."""
 import asyncio
+import json
 import logging
 import random
+import re
 
 import discord
-from discord import app_commands
 
-from config import ROLES
-from core.full_games import FullGame
 from core.locks import LockMap
 from core.players import esc
+from .rules import DEFAULT_PRESET, PRESETS, get_texts
 from .storage import Storage
 from .views import RouletteView
 
@@ -19,9 +20,16 @@ NO_PINGS = discord.AllowedMentions.none()
 LIST_LIMIT = 1990                  # лимит Discord 2000 символов на сообщение
 PURGE_DAYS = 30
 
-INTRO = ("🎰 **Рулетка ролей**\n"
-         "Нажмите «Играть»: бот выдаст вам случайную роль из списка. "
-         "Одному человеку достаётся одна роль.")
+USAGE = ("Использование:\n"
+         "  -roulette ID_сервера ID_канала --roles ID_роли1, ID_роли2 ID_роли3 [--text НАБОР]\n"
+         "      открыть рулетку ролей в канале. Роли можно писать через запятую и/или пробел.\n"
+         "      --text: набор текстов из games/role_roulette/rules.py (по умолчанию default).")
+
+def _roles_of(row) -> list:
+    try:
+        return [int(x) for x in json.loads(row["roles"] or "[]")]
+    except (ValueError, TypeError):
+        return []
 
 class RouletteController:
     def __init__(self, bot, storage: Storage):
@@ -29,42 +37,115 @@ class RouletteController:
         self.db = storage
         self.locks = LockMap()
 
-    # ==================== Запуск ====================
+    # ==================== Запуск (консоль) ====================
 
-    async def new_roulette(self, interaction: discord.Interaction):
-        """Слеш-команда /roleroulette."""
-        if not self._pool(interaction.guild):
-            await interaction.response.send_message(
-                "Для этого сервера не задан список ролей (параметр ROLES в config.py).", ephemeral=True)
+    @staticmethod
+    def parse_args(args: list):
+        """-> (ID сервера, ID канала, [ID ролей], набор текстов). Бросает ValueError с понятным текстом."""
+        if len(args) < 2 or not (args[0].isdigit() and args[1].isdigit()):
+            raise ValueError("Нужны ID сервера и ID канала.\n" + USAGE)
+        gid, cid = int(args[0]), int(args[1])
+        roles: list = []
+        preset = DEFAULT_PRESET
+        i, rest = 0, args[2:]
+        while i < len(rest):
+            key = rest[i].lower()
+            if key == "--roles":
+                i += 1
+                got = False
+                while i < len(rest) and not rest[i].startswith("--"):
+                    for tok in re.split(r"[,\s]+", rest[i]):
+                        if not tok:
+                            continue
+                        if not tok.isdigit():
+                            raise ValueError(f"«{tok}» не похоже на ID роли (нужны только цифры).")
+                        if int(tok) not in roles:
+                            roles.append(int(tok))
+                    got = True
+                    i += 1
+                if not got:
+                    raise ValueError("После --roles нужен хотя бы один ID роли.")
+            elif key == "--text":
+                if i + 1 >= len(rest) or rest[i + 1].startswith("--"):
+                    raise ValueError("После --text нужно имя набора текстов.")
+                preset = rest[i + 1]
+                i += 2
+            else:
+                raise ValueError(f"Не понял аргумент: {rest[i]}\n" + USAGE)
+        if not roles:
+            raise ValueError("Не указаны роли: добавьте --roles ID_роли1 ID_роли2 ...")
+        if preset not in PRESETS:
+            raise ValueError(f"Набора текстов «{preset}» нет. Доступно: {', '.join(PRESETS)}.")
+        return gid, cid, roles, preset
+
+    async def console_launch(self, args: list):
+        try:
+            gid, cid, role_ids, preset = self.parse_args(args)
+        except ValueError as e:
+            print(f"⚠ {e}", flush=True)
             return
-        sid = self.db.create(interaction.guild_id, interaction.channel_id)
-        try:
-            await interaction.response.send_message(INTRO, view=RouletteView(self, sid),
-                                                    allowed_mentions=NO_PINGS)
-            msg = await interaction.original_response()
-        except discord.HTTPException:
-            self.db.delete(sid)
-            raise
-        self.db.set_message(sid, msg.id)
 
-    async def launch(self, channel, home_id=None) -> int:
-        """Запуск из консоли (-game run roles ID_канала). home_id не используется: рулетка работает в любом канале."""
-        if not self._pool(channel.guild):
-            print("⚠ Для этого сервера не задан список ролей (ROLES в config.py): "
-                  "рулетка откроется, но роли выдаваться не будут.", flush=True)
-        sid = self.db.create(channel.guild.id, channel.id)
+        guild = self.bot.get_guild(gid)
+        if guild is None:
+            print(f"⚠ Сервер {gid} не найден среди серверов бота.", flush=True)
+            return
+        channel = guild.get_channel_or_thread(cid)
+        if channel is None:
+            try:
+                channel = await self.bot.fetch_channel(cid)
+            except discord.HTTPException:
+                print(f"⚠ Канал {cid} не найден или нет доступа.", flush=True)
+                return
+        if getattr(channel, "guild", None) is None or channel.guild.id != gid:
+            print(f"⚠ Канал {cid} находится не на сервере {gid}.", flush=True)
+            return
+        if not hasattr(channel, "send"):
+            print("⚠ В этот канал нельзя отправлять сообщения.", flush=True)
+            return
+        if not channel.permissions_for(guild.me).send_messages:
+            print("⚠ У бота нет права писать в этот канал.", flush=True)
+            return
+
+        missing, bad = [], []
+        for rid in role_ids:
+            role = guild.get_role(rid)
+            if role is None:
+                missing.append(str(rid))
+            elif not role.is_assignable():
+                bad.append(f"{role.name} ({rid})")
+        if missing:
+            print(f"⚠ На сервере нет ролей с ID: {', '.join(missing)}. Рулетка не открыта.", flush=True)
+            return
+        if bad:
+            print("⚠ Бот не может выдать роли (они выше роли бота в списке ролей или системные): "
+                  + ", ".join(bad) + ". Рулетка не открыта.", flush=True)
+            return
+        if not guild.me.guild_permissions.manage_roles:
+            print("⚠ У бота нет права «Управление ролями». Рулетка не открыта.", flush=True)
+            return
+
+        texts = get_texts(preset)
+        sid = self.db.create(gid, cid, role_ids, preset)
         try:
-            msg = await channel.send(INTRO, view=RouletteView(self, sid), allowed_mentions=NO_PINGS)
-        except discord.HTTPException:
+            msg = await channel.send(
+                texts["intro"],
+                view=RouletteView(self, sid, texts["button_label"], texts["button_emoji"]),
+                allowed_mentions=NO_PINGS)
+        except discord.HTTPException as e:
             self.db.delete(sid)
-            raise
+            print(f"⚠ Не удалось отправить сообщение (HTTP {e.status}): {e.text}", flush=True)
+            return
         self.db.set_message(sid, msg.id)
-        return sid
+        names = ", ".join(guild.get_role(r).name for r in role_ids)
+        print(f"✔ Рулетка #{sid} открыта: «{guild.name}» -> #{getattr(channel, 'name', cid)}. "
+              f"Ролей: {len(role_ids)} ({names}). Набор текстов: {preset}.", flush=True)
 
     def restore_views(self):
         """После перезапуска заново подключает кнопки."""
         for g in self.db.active():
-            self.bot.add_view(RouletteView(self, g["session_id"]), message_id=g["message_id"])
+            t = get_texts(g["preset"])
+            self.bot.add_view(RouletteView(self, g["session_id"], t["button_label"], t["button_emoji"]),
+                              message_id=g["message_id"])
 
     async def purge_loop(self):
         await self.bot.wait_until_ready()
@@ -82,11 +163,11 @@ class RouletteController:
     # ==================== Роли ====================
 
     @staticmethod
-    def _pool(guild) -> list:
-        """Роли из ROLES, которые реально есть на сервере (опечатки в ID отбрасываются)."""
+    def _pool(guild, role_ids: list) -> list:
+        """Роли рулетки, которые реально есть на сервере (удалённые отбрасываются)."""
         if guild is None:
             return []
-        roles = [guild.get_role(rid) for rid in ROLES.get(guild.id, ())]
+        roles = [guild.get_role(rid) for rid in role_ids]
         return [r for r in roles if r is not None]
 
     @staticmethod
@@ -106,9 +187,10 @@ class RouletteController:
         if g is None or guild is None:
             await self._say(interaction, "Эта рулетка уже закрыта.")
             return
+        texts = get_texts(g["preset"])
 
         async with self.locks[session_id]:
-            roles = self._pool(guild)
+            roles = self._pool(guild, _roles_of(g))
             if not roles:
                 await self._say(interaction, "Список ролей не настроен. Сообщите администрации.")
                 return
@@ -120,7 +202,7 @@ class RouletteController:
                 member = interaction.user
             have = {r.id for r in member.roles}
             if any(r.id in have for r in roles):
-                await self._say(interaction, "У вас уже есть роль.")
+                await self._say(interaction, texts["already"])
                 return
 
             free = [r for r in roles if r.is_assignable()]    # бот может выдать: роль ниже его роли, не системная
@@ -136,14 +218,14 @@ class RouletteController:
                 return
 
             self.db.save_result(session_id, member.id, member.display_name, role.id, role.name)
-            await self._say(interaction, f"🎰 Вам выпала роль: **{esc(role.name)}**")
-            await self._refresh_list(g)
+            await self._say(interaction, texts["got_role"].replace("{role}", esc(role.name)))
+            await self._refresh_list(g, texts)
 
     # ==================== Список выданных ролей ====================
 
-    def _list_text(self, session_id: int) -> str:
+    def _list_text(self, session_id: int, texts: dict) -> str:
         rows = self.db.results(session_id)
-        head = "🎰 **Рулетка ролей** · кто какую роль получил:"
+        head = texts["list_head"]
         lines = [f"{esc(r['name'])} — {esc(r['role_name'])}" for r in rows]
 
         budget = LIST_LIMIT - len(head) - 40                  # запас под строку «… и ещё N»
@@ -162,10 +244,10 @@ class RouletteController:
         out += shown
         return "\n".join(out)
 
-    async def _refresh_list(self, g):
+    async def _refresh_list(self, g, texts: dict):
         """Первое нажатие: новое сообщение под рулеткой (ответом на неё). Дальше: правка этого сообщения."""
         sid = g["session_id"]
-        text = self._list_text(sid)
+        text = self._list_text(sid, texts)
         chan = self.bot.get_partial_messageable(g["channel_id"])
         try:
             if g["list_message_id"]:
@@ -184,6 +266,16 @@ class RouletteController:
         except discord.HTTPException:
             log.exception("Не удалось обновить список рулетки ролей #%s", sid)
 
+# ==================== Консольная команда ====================
+
+def console_roulette(ctrl: RouletteController):
+    async def handler(bot, args: list):
+        if not args:
+            print(USAGE, flush=True)
+            return
+        await ctrl.console_launch(args)
+    return handler
+
 # ==================== Точка входа ====================
 
 def setup(bot):
@@ -191,12 +283,4 @@ def setup(bot):
     ctrl = RouletteController(bot, Storage(bot.clock))
     ctrl.restore_views()
     ctrl.purge_task = asyncio.create_task(ctrl.purge_loop())
-    bot.full_games["roles"] = FullGame("roles", "Рулетка ролей", ctrl.launch)
-
-    @app_commands.command(name="roleroulette", description="Рулетка ролей: открыть кнопку «Играть»")
-    @app_commands.guild_only()
-    @app_commands.default_permissions(manage_roles=True)
-    async def roleroulette(interaction: discord.Interaction):
-        await ctrl.new_roulette(interaction)
-
-    bot.tree.add_command(roleroulette)
+    bot.console_commands["-roulette"] = console_roulette(ctrl)

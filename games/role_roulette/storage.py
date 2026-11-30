@@ -1,5 +1,6 @@
 """Собственная БД: data/games/role_roulette.db. Миграции только ДОБАВЛЯТЬ новым элементом списка."""
 from datetime import timedelta
+import json
 
 from config import GAMES_DATA_DIR
 from core.db import connect
@@ -23,6 +24,10 @@ MIGRATIONS = [
         PRIMARY KEY (session_id, uid)
     );
     """,
+    """
+    ALTER TABLE sessions ADD COLUMN roles TEXT NOT NULL DEFAULT '[]';        -- JSON-список ID ролей рулетки
+    ALTER TABLE sessions ADD COLUMN preset TEXT NOT NULL DEFAULT 'default';  -- имя набора текстов
+    """,
 ]
 
 class Storage:
@@ -30,11 +35,13 @@ class Storage:
         self.clock = clock
         self.con = connect(GAMES_DATA_DIR / "role_roulette.db", MIGRATIONS)
 
-    def create(self, guild_id: int, channel_id: int) -> int:
+    def create(self, guild_id: int, channel_id: int, roles: list, preset: str) -> int:
         with self.con:
             cur = self.con.execute(
-                "INSERT INTO sessions (guild_id, channel_id, created_utc) VALUES (?, ?, ?)",
-                (guild_id, channel_id, self.clock.now().isoformat()))
+                "INSERT INTO sessions (guild_id, channel_id, created_utc, roles, preset) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (guild_id, channel_id, self.clock.now().isoformat(),
+                 json.dumps([int(r) for r in roles]), preset))
         return cur.lastrowid
 
     def get(self, session_id: int):
