@@ -331,11 +331,11 @@ def _stripes(img, cx: float, cy: float, R: int, alpha: int):
     tile.putalpha(ImageChops.multiply(tile.getchannel("A"), mask))
     img.alpha_composite(tile, (int(cx - R), int(cy - R)))
 
-CHESS_SQUARES = 8                                    # клеток доски по стороне
-CHESS_DARK, CHESS_LIGHT = (28, 28, 30), (245, 245, 245)
+CHESS_SQUARES = 2                                           # квадратов по стороне
+CHESS_DARK, CHESS_LIGHT = (92, 95, 102), (245, 245, 245)    # тёмно-серый и светлый
 
 def _checker(img, cx: float, cy: float, R: int, alpha: int):
-    """Шахматная доска внутри круга ячейки (для финиша)."""
+    """Финиш: четыре больших квадрата 2x2 внутри круга ячейки."""
     size = int(2 * R)
     n = CHESS_SQUARES
     tile = Image.new("RGBA", (size, size), (0, 0, 0, 0))
@@ -344,7 +344,7 @@ def _checker(img, cx: float, cy: float, R: int, alpha: int):
         for j in range(n):
             x0, x1 = round(i * size / n), round((i + 1) * size / n)
             y0, y1 = round(j * size / n), round((j + 1) * size / n)
-            color = CHESS_LIGHT if (i + j) % 2 == 0 else CHESS_DARK
+            color = CHESS_DARK if (i + j) % 2 == 0 else CHESS_LIGHT   # (0,0) - левый верхний: тёмный
             td.rectangle((x0, y0, x1 - 1, y1 - 1), fill=color + (alpha,))
     mask = Image.new("L", (size, size), 0)
     ImageDraw.Draw(mask).ellipse((0, 0, size - 1, size - 1), fill=255)

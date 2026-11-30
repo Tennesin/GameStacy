@@ -1,6 +1,7 @@
 """Запуск и остановка мини-игр. Одна мини-игра на канал."""
 import asyncio
 import logging
+import random
 
 from config import DEV_ID
 from core.errors import TECH_ERROR_TEXT
@@ -13,17 +14,35 @@ class MiniGameManager:
         self.bot = bot
         self.games: dict = {}        # key -> класс мини-игры
         self.active: dict = {}       # channel_id -> (задача, объект игры)
-        self.starters: dict = {}     # channel_id -> ID того, кто запустил (None — запуск из консоли)
+        self.starters: dict = {}     # channel_id -> ID того, кто запустил
         self.background: set = set() # удерживает ссылки на фоновые задачи
+        self.recent: dict = {}       # список ключей недавно выпавших мини-игр
 
     def register(self, cls):
         self.games[cls.key] = cls
 
+    def pick_random(self, scope, avoid: int = 2) -> str:
+        """Случайная мини-игра, но не одна из `avoid` последних, выпавших в этом scope."""
+        keys = list(self.games)
+        if not keys:
+            raise KeyError("Нет зарегистрированных мини-игр")
+        avoid = max(0, min(avoid, len(keys) - 1))
+        history = self.recent.setdefault(scope, [])
+        banned = set(history[-avoid:]) if avoid else set()
+        pool = [k for k in keys if k not in banned] or keys
+        key = random.choice(pool)
+        history.append(key)
+        del history[:-10]                           # длинная история не нужна
+        while len(self.recent) > 100:               # страховка от разрастания словаря
+            self.recent.pop(next(iter(self.recent)))
+        return key
+
+    def forget(self, scope):
+        """Забыть историю выпавших игр (партия закончилась)."""
+        self.recent.pop(scope, None)
+
     async def play(self, key: str, channel, players=None, starter=None, **kwargs) -> MiniResult:
-        """Проводит мини-игру и возвращает результат. Основная игра вызывает именно этот метод.
-        players — множество ID участников (None — играет любой в канале).
-        starter — ID запустившего (для права остановки).
-        kwargs — pick_seconds, roll_delay, log (передаются в конструктор игры)."""
+        """Проводит мини-игру и возвращает результат."""
         cls = self.games.get(key)
         if cls is None:
             raise KeyError(f"Нет мини-игры «{key}»")

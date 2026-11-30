@@ -1,4 +1,6 @@
 """Мини-игра «Будь ближе!»: числа 1-12 замкнуты в кольцо (после 12 снова идёт 1)."""
+import random
+
 from .base import MiniGame
 
 class CloserGame(MiniGame):
@@ -19,6 +21,24 @@ class CloserGame(MiniGame):
         size = self.pick_max - self.pick_min + 1
         d = abs(a - b)
         return min(d, size - d)
+
+    def fill_bots(self, ids=None):
+        """Боты выбирают числа так, чтобы равномерно делить кольцо."""
+        options = list(range(self.pick_min, self.pick_max + 1))
+        for b in sorted(self.bots if ids is None else ids):
+            if b not in self.bots or b in self.picks:
+                continue
+            taken = list(self.picks.values())
+            free = [o for o in options if o not in taken] or options
+            if taken:
+                gap = {o: min(self.ring_dist(o, t) for t in taken) for o in free}
+                best = max(gap.values())
+                pool = [o for o, g in gap.items() if g == best]
+            else:
+                pool = free                                   # выбранных ещё нет: любое число
+            self.picks[b] = random.choice(pool)
+            self.trace(f"Бот {self.label(b)} выбрал {self.pick_label(self.picks[b])} "
+                       "(равномерное деление кольца)")
 
     def _board(self, scores: dict, last, near: list) -> str:
         lines = ["🎯 **Будь ближе!**" + (f" · выпало: **{last}**" if last else "")]

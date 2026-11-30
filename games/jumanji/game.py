@@ -751,6 +751,9 @@ class JumanjiController:
             bump = await should_bump(self.bot, rt.channel_id, rt.message_id)
         if m.over:
             self._stop_minigame(rt)
+            minis = getattr(self.bot, "mini_games", None)
+            if minis is not None:
+                minis.forget(rt.game_id)
             self._cancel(rt)
             rt.deadline = None
             self.db.finish(rt.game_id, m.snapshot())
@@ -838,7 +841,7 @@ class JumanjiController:
             bots = {p.pid: bot_name(p.pid) for p in m.players if p.on_map and p.is_bot}
             if minis is not None and minis.games and humans:
                 channel = self.bot.get_channel(rt.channel_id) or await self.bot.fetch_channel(rt.channel_id)
-                key = random.choice(list(minis.games))
+                key = minis.pick_random(rt.game_id)
                 rt.minigame_running = True
                 try:
                     result = await minis.play(key, channel, players=humans,
