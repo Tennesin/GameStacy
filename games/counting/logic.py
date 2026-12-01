@@ -35,8 +35,7 @@ def render(template: str, **values) -> str:
     return template
 
 def pick_special(n: int) -> Optional[str]:
-    """Шаблон особого сообщения для красивого числа или None. Приоритет: MY_LIST, окончания,
-    круглые, одинаковые цифры."""
+    """Шаблон особого сообщения для красивого числа или None."""
     if n in R.MY_LIST:
         return R.MY_LIST[n]
     s = str(n)
@@ -48,4 +47,8 @@ def pick_special(n: int) -> Optional[str]:
             return text
     if len(s) >= R.COUNTING_REPDIGIT_MIN_LEN and len(set(s)) == 1:
         return R.REPDIGIT_TEXT
+    if n >= R.COUNTING_PALINDROME_MIN and len(s) >= 5 and s == s[::-1]:
+        return R.PALINDROME_TEXT
+    if n >= R.COUNTING_MIRROR_MIN and len(s) == 4 and s == s[::-1] and s[0] != s[1]:
+        return R.MIRROR_TEXT                 # abba: первая цифра не равна второй (иначе это aaaa)
     return None
