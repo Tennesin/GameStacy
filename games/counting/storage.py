@@ -27,6 +27,18 @@ MIGRATIONS = [
         PRIMARY KEY (guild_id, uid)
     );
     """,
+    """
+    CREATE TABLE egg_hits (
+        guild_id   INTEGER NOT NULL,
+        message_id INTEGER NOT NULL,           -- сообщение с числом-пасхалкой
+        uid        INTEGER NOT NULL,
+        number     INTEGER NOT NULL,
+        PRIMARY KEY (guild_id, message_id)
+    );
+    CREATE INDEX ix_egg_uid ON egg_hits (guild_id, uid);
+    ALTER TABLE guilds ADD COLUMN eggs_backfill_utc TEXT;    -- когда выполнялась обратная загрузка; NULL - не выполнялась
+    ALTER TABLE guilds ADD COLUMN eggs_backfill_info TEXT;   -- её итоги для консоли
+    """,
 ]
 
 class Storage:
@@ -74,8 +86,9 @@ class Storage:
 
     # ---------- Принятое число ----------
 
-    def record(self, guild_id: int, number: int, uid: int, message_id: int, name: str):
-        """Одна транзакция: новое состояние счёта + +1 в статистику автора."""
+    def record(self, guild_id: int, number: int, uid: int, message_id: int, name: str,
+               egg: bool = False) -> int:
+        """Одна транзакция: новое состояние счёта + +1 в статистику автора (+ пасхалка)."""
         with self.con:
             self.con.execute(
                 "UPDATE guilds SET last_number=?, last_user_id=?, last_message_id=?, updated_utc=? "
@@ -84,14 +97,46 @@ class Storage:
                 "INSERT INTO user_stats (guild_id, uid, name, count, updated_ts) VALUES (?, ?, ?, 1, ?) "
                 "ON CONFLICT(guild_id, uid) DO UPDATE SET count=count+1, name=excluded.name, "
                 "updated_ts=excluded.updated_ts", (guild_id, uid, name, self._ts()))
+            if egg:
+                self.con.execute(
+                    "INSERT OR IGNORE INTO egg_hits (guild_id, message_id, uid, number) VALUES (?, ?, ?, ?)",
+                    (guild_id, message_id, uid, number))
+            row = self.con.execute("SELECT count FROM user_stats WHERE guild_id=? AND uid=?",
+                                   (guild_id, uid)).fetchone()
+        return int(row[0])
 
     # ---------- Статистика ----------
 
     def top(self, guild_id: int, limit: int) -> list:
         """При равенстве выше тот, кто раньше набрал своё число."""
         return self.con.execute(
-            "SELECT uid, name, count FROM user_stats WHERE guild_id=? "
-            "ORDER BY count DESC, updated_ts ASC, uid ASC LIMIT ?", (guild_id, limit)).fetchall()
+            "SELECT s.uid, s.name, s.count, COALESCE(e.n, 0) AS eggs FROM user_stats s "
+            "LEFT JOIN (SELECT uid, COUNT(*) AS n FROM egg_hits WHERE guild_id=? GROUP BY uid) e "
+            "ON e.uid = s.uid WHERE s.guild_id=? "
+            "ORDER BY s.count DESC, s.updated_ts ASC, s.uid ASC LIMIT ?",
+            (guild_id, guild_id, limit)).fetchall()
+
+    def eggs_of(self, guild_id: int, uid: int) -> int:
+        return int(self.con.execute("SELECT COUNT(*) FROM egg_hits WHERE guild_id=? AND uid=?",
+                                    (guild_id, uid)).fetchone()[0])
+
+    def eggs_total(self, guild_id: int) -> int:
+        return int(self.con.execute("SELECT COUNT(*) FROM egg_hits WHERE guild_id=?",
+                                    (guild_id,)).fetchone()[0])
+
+    def replace_egg_hits(self, guild_id: int, rows: list, upto_id: int, info: str) -> tuple:
+        """Итог обратной загрузки."""
+        with self.con:
+            before = self.eggs_total(guild_id)
+            self.con.execute("DELETE FROM egg_hits WHERE guild_id=? AND message_id<=?",
+                             (guild_id, upto_id))
+            self.con.executemany(
+                "INSERT OR REPLACE INTO egg_hits (guild_id, message_id, uid, number) VALUES (?, ?, ?, ?)",
+                [(guild_id, *r) for r in rows])
+            self.con.execute("UPDATE guilds SET eggs_backfill_utc=?, eggs_backfill_info=? WHERE guild_id=?",
+                             (self._now(), info, guild_id))
+            after = self.eggs_total(guild_id)
+        return before, after
 
     def rank_of(self, guild_id: int, uid: int):
         """(место, число раз) или None, если человек ещё не считал."""

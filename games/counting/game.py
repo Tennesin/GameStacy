@@ -10,7 +10,9 @@ from discord import app_commands
 from core.locks import LockMap
 from core.players import esc
 from . import rules as R
-from .logic import check_move, fmt_num, parse_count, pick_special, render
+from .logic import (
+    Replayer, check_move, fmt_num, is_egg, milestone_text, parse_count, pick_message, render,
+)
 from .storage import Storage
 
 log = logging.getLogger("stacy.counting")
@@ -23,7 +25,10 @@ USAGE = ("Использование:\n"
          "  -counting --setchat ID_канала        назначить канал счётчиком (один на сервер)\n"
          "  -counting --chatremove ID_канала     снять счётчик (прогресс сервера сохраняется)\n"
          "  -counting --status ID_сервера        показать состояние счётчика\n"
-         "  -counting --setnumber ID_сервера N   вручную поставить последнее число (N >= 0)")
+         "  -counting --setnumber ID_сервера N   вручную поставить последнее число (N >= 0)\n"
+         "  -counting --backfill ID_сервера [--force]\n"
+         "      один раз прочитать историю канала и подсчитать пасхалки прошлых лет;\n"
+         "      --force: повторить с нуля (после правки списка красивых чисел)")
 
 class CountingController:
     def __init__(self, bot, storage: Storage):
@@ -33,6 +38,8 @@ class CountingController:
         self.channels: dict = {}                # channel_id -> guild_id (чтобы не ходить в БД на каждое сообщение)
         self.notice_at: dict = {}               # (guild_id, uid) -> когда в последний раз писали уведомление
         self.warned: set = set()                # каналы, где уже писали в лог о нехватке прав
+        self.backfilling: set = set()           # серверы, где сейчас идёт обратная загрузка
+        self.bg: set = set()                    # ссылки на фоновые задачи
         self.reload_channels()
 
     def reload_channels(self):
@@ -55,6 +62,7 @@ class CountingController:
             return                                         # обычная болтовня: не трогаем
         number, _comment = parsed
         uid = message.author.id
+        template, new_count = None, 0
 
         async with self.locks[gid]:
             g = self.db.get_guild(gid)
@@ -66,13 +74,24 @@ class CountingController:
             verdict = check_move(g["last_number"], g["last_user_id"], uid, number)
             need = g["last_number"] + 1
             if verdict == "ok":
-                self.db.record(gid, number, uid, message.id, message.author.display_name)
+                template = pick_message(number, uid, gid)  # личное число или красивое
+                new_count = self.db.record(gid, number, uid, message.id,
+                                           message.author.display_name,
+                                           egg=is_egg(number, template))
 
         # Обращения к Discord - уже вне блокировки, чтобы не тормозить счёт
         if verdict == "ok":
-            template = pick_special(number)
-            if template and not catchup:
-                await self._reply(message, render(template, n=number, user=f"<@{uid}>"))
+            if catchup:
+                return
+            user = f"<@{uid}>"
+            lines = []
+            if template:
+                lines.append(render(template, n=number, user=user, count=new_count))
+            milestone = milestone_text(new_count)
+            if milestone:
+                lines.append(render(milestone, n=number, user=user, count=new_count))
+            if lines:
+                await self._reply(message, "\n".join(lines)[:1990])
             return
         await self._reject(message, verdict, need, quiet=catchup)
 
@@ -273,6 +292,12 @@ class CountingController:
         print(f"  Канал: {g['channel_id'] or 'не назначен'}", flush=True)
         print(f"  Последнее число: {g['last_number']} (автор: {g['last_user_id'] or '-'})", flush=True)
         print(f"  Принято чисел всего: {self.db.total(gid)}", flush=True)
+        print(f"  Пасхалок записано: {self.db.eggs_total(gid)}", flush=True)
+        if g["eggs_backfill_utc"]:
+            print(f"  Обратная загрузка: выполнена {g['eggs_backfill_utc']} ({g['eggs_backfill_info']})",
+                  flush=True)
+        else:
+            print("  Обратная загрузка: не выполнялась (запуск: -counting --backfill ID_сервера)", flush=True)
 
     async def set_number(self, gid: int, n: int):
         async with self.locks[gid]:
@@ -283,6 +308,76 @@ class CountingController:
                                  f"🛠 Счёт изменён вручную. Последнее число: **{fmt_num(n)}**, "
                                  f"следующее: **{fmt_num(n + 1)}**.")
         print(f"✔ Сервер {gid}: последнее число = {n}.", flush=True)
+
+    async def backfill(self, gid: int, force: bool):
+        """Запускает обратную загрузку пасхалок в фоне (консоль не блокируется)."""
+        g = self.db.get_guild(gid)
+        if g is None or not g["channel_id"]:
+            print("⚠ На этом сервере счётчик не назначен: читать нечего.", flush=True)
+            return
+        if g["eggs_backfill_utc"] and not force:
+            print(f"ℹ Обратная загрузка уже выполнялась {g['eggs_backfill_utc']} ({g['eggs_backfill_info']}). "
+                  "Повторить с нуля: -counting --backfill ID_сервера --force", flush=True)
+            return
+        if gid in self.backfilling:
+            print("⚠ Обратная загрузка для этого сервера уже идёт.", flush=True)
+            return
+        channel = await self._get_channel(g["channel_id"])
+        if channel is None:
+            print(f"⚠ Канал {g['channel_id']} не найден или нет доступа.", flush=True)
+            return
+        perms = channel.permissions_for(channel.guild.me)
+        if not (perms.view_channel and perms.read_message_history):
+            print("⚠ У бота в канале счётчика нет прав «Просмотр канала» и «Читать историю сообщений».",
+                  flush=True)
+            return
+        self.backfilling.add(gid)
+        task = asyncio.create_task(self._backfill_run(gid, channel))
+        self.bg.add(task)
+        task.add_done_callback(self.bg.discard)
+        print("▶ Обратная загрузка запущена в фоне. Итог появится в этой консоли.", flush=True)
+
+    async def _backfill_run(self, gid: int, channel):
+        started = time.monotonic()
+        rp = Replayer(gid)
+        scanned, last_id = 0, 0
+        try:
+            async for m in channel.history(limit=None, oldest_first=True):
+                scanned += 1
+                last_id = m.id
+                if scanned % 5000 == 0:
+                    print(f"   … просмотрено сообщений: {fmt_num(scanned)}", flush=True)
+                if m.author.bot or m.type not in COUNTED_TYPES:
+                    continue
+                rp.feed(m.id, m.author.id, m.content or "")
+            info = (f"просмотрено сообщений {scanned}, принято чисел {rp.accepted}, "
+                    f"пасхалок {len(rp.hits)}")
+            before, after = self.db.replace_egg_hits(gid, rp.hits, last_id, info)
+        except discord.HTTPException as e:
+            print(f"⚠ Обратная загрузка прервана (HTTP {e.status}): {e.text}. Ничего не сохранено.",
+                  flush=True)
+            return
+        except Exception:
+            log.exception("Сбой обратной загрузки (сервер %s)", gid)
+            print("⚠ Обратная загрузка прервана ошибкой (подробности выше). Ничего не сохранено.", flush=True)
+            return
+        finally:
+            self.backfilling.discard(gid)
+
+        took = int(time.monotonic() - started)
+        print(f"✔ Обратная загрузка завершена за {took} с: {info}. "
+              f"Пасхалок в базе: было {before}, стало {after}.", flush=True)
+        g = self.db.get_guild(gid)
+        db_total = self.db.total(gid)
+        if rp.accepted != db_total or rp.last_number != g["last_number"]:
+            print(f"⚠ Расхождение с базой: в истории принято {rp.accepted} чисел (последнее: "
+                  f"{rp.last_number}), в статистике — {db_total} (последнее: {g['last_number']}). "
+                  "Небольшая разница нормальна (числа могли прийти во время чтения, сообщения могли быть "
+                  "удалены или отредактированы). Большая означает, что счёт когда-то менялся вручную "
+                  "(--setnumber) или канал менялся: пасхалки до этого места могут быть неполными.",
+                  flush=True)
+        if rp.rejected:
+            print(f"ℹ Пропущено попыток счёта, которые бот бы отклонил: {rp.rejected}.", flush=True)
 
     # ==================== /countinghelp ====================
 
@@ -309,16 +404,20 @@ class CountingController:
         lines = ["🔢 **Счётчик чисел**",
                  f"Последнее число: **{fmt_num(g['last_number'])}** · следующее: "
                  f"**{fmt_num(g['last_number'] + 1)}**",
-                 f"Канал: {place} · принято чисел всего: **{fmt_num(self.db.total(gid))}**", ""]
+                 f"Канал: {place} · принято чисел всего: **{fmt_num(self.db.total(gid))}** · "
+                 f"пасхалок: **{fmt_num(self.db.eggs_total(gid))}**", ""]
         if top:
             lines.append("**Кто сколько раз указал число:**")
             for i, r in enumerate(top):
                 medal = MEDALS[i] if i < len(MEDALS) else f"{i + 1}."
-                lines.append(f"{medal} {esc(r['name'])[:40]} - {fmt_num(r['count'])}")
+                lines.append(f"{medal} {esc(r['name'])[:40]} - {fmt_num(r['count'])}, "
+                             f"пасхалки - {fmt_num(r['eggs'])}")
             if interaction.user.id not in {r["uid"] for r in top}:
                 mine = self.db.rank_of(gid, interaction.user.id)
                 if mine:
-                    lines += ["", f"Ваше место: **{mine[0]}**, чисел: {fmt_num(mine[1])}"]
+                    eggs = self.db.eggs_of(gid, interaction.user.id)
+                    lines += ["", f"Ваше место: **{mine[0]}**, чисел: {fmt_num(mine[1])}, "
+                                  f"пасхалок: {fmt_num(eggs)}"]
         else:
             lines.append("Статистика пока пуста.")
         await interaction.response.send_message("\n".join(lines)[:1990], allowed_mentions=NO_PINGS)
@@ -339,6 +438,9 @@ def console_counting(ctrl: CountingController):
             await ctrl.status(int(args[1]))
         elif sub == "--setnumber" and len(args) == 3 and args[1].isdigit() and args[2].isdigit():
             await ctrl.set_number(int(args[1]), int(args[2]))
+        elif (sub == "--backfill" and len(args) in (2, 3) and args[1].isdigit()
+              and (len(args) == 2 or args[2].lower() == "--force")):
+            await ctrl.backfill(int(args[1]), len(args) == 3)
         else:
             print(USAGE, flush=True)
     return handler
