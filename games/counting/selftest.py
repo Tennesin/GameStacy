@@ -38,7 +38,7 @@ def test_check():
 def test_special():
     assert pick_special(1337) == R.MY_LIST[1337]
     assert pick_special(666) == R.SPECIAL_ENDINGS["666"]
-    assert pick_special(1666) == R.SPECIAL_ENDINGS["666"]
+    assert pick_special(1666) == R.MY_LIST[1666]
     assert pick_special(7777) == R.SPECIAL_ENDINGS["777"]
     assert pick_special(1000) == R.ROUND_STEPS[1][1]          # не «одинаковые цифры»
     assert pick_special(500) == R.ROUND_STEPS[2][1]

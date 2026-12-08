@@ -10,7 +10,7 @@ START_ENERGY = 100.0
 START_HEALTH = 100.0
 START_HAPPINESS = 60.0
 START_REPUTATION = 20.0
-START_MONEY = 500
+START_MONEY = 550
 START_HOUSING = "room"
 START_FOOD = "regular"
 
@@ -34,19 +34,21 @@ HEALTH_HOSPITAL = 5.0             # ниже: принудительная бо�
 
 # ---------- Счастье ----------
 HAPPY_SPRING = 0.04               # доля разницы с «базой» жилья, которая закрывается за час
+HAPPY_MID = 50.0                  # при этом счастье множитель продуктивности равен 1.0
+HAPPY_HIGH = 90.0                 # от этого значения множитель максимален
 HAPPY_MULT_MIN = 0.7              # множитель продуктивности при счастье 0%
-HAPPY_MULT_MAX = 1.1              # при 100% (при 50% равен 1.0)
+HAPPY_MULT_MAX = 1.3              # при счастье HAPPY_HIGH и выше
 
 # ---------- Жильё и питание ----------
 HOUSING = {
-    "bunk": {"title": "Койко-место", "rent": 50, "base": 40.0, "sleep": 0.85, "heal": 0.8, "fridge": 6},
-    "dorm": {"title": "Общежитие", "rent": 75, "base": 45.0, "sleep": 0.92, "heal": 0.9, "fridge": 8},
+    "bunk": {"title": "Койко-место", "rent": 50, "base": 38.0, "sleep": 0.85, "heal": 0.8, "fridge": 6},
+    "dorm": {"title": "Общежитие", "rent": 75, "base": 44.0, "sleep": 0.92, "heal": 0.9, "fridge": 8},
     "room": {"title": "Комната", "rent": 100, "base": 50.0, "sleep": 1.0, "heal": 1.0, "fridge": 10},
-    "studio": {"title": "Студия", "rent": 145, "base": 55.0, "sleep": 1.07, "heal": 1.1, "fridge": 12},
-    "flat": {"title": "Квартира", "rent": 200, "base": 60.0, "sleep": 1.15, "heal": 1.2, "fridge": 14},
-    "loft": {"title": "Лофт", "rent": 325, "base": 68.0, "sleep": 1.25, "heal": 1.35, "fridge": 16},
-    "house": {"title": "Дом", "rent": 500, "base": 72.0, "sleep": 1.3, "heal": 1.4, "fridge": 18},
-    "penthouse": {"title": "Пентхаус", "rent": 1000, "base": 76.0, "sleep": 1.35, "heal": 1.5, "fridge": 20},
+    "studio": {"title": "Студия", "rent": 115, "base": 58.0, "sleep": 1.07, "heal": 1.1, "fridge": 12},
+    "flat": {"title": "Квартира", "rent": 140, "base": 64.0, "sleep": 1.15, "heal": 1.2, "fridge": 14},
+    "loft": {"title": "Лофт", "rent": 180, "base": 72.0, "sleep": 1.25, "heal": 1.35, "fridge": 16},
+    "house": {"title": "Дом", "rent": 260, "base": 80.0, "sleep": 1.3, "heal": 1.4, "fridge": 18},
+    "penthouse": {"title": "Пентхаус", "rent": 450, "base": 88.0, "sleep": 1.35, "heal": 1.5, "fridge": 20},
 }
 FOOD = {
     "regular": {"title": "Обычное", "cost": 50},
@@ -102,66 +104,66 @@ PAGE_SIZES = {"venue": 8, "kitchen": 6, "ent": 7, "edu": 6}
 # level: вес в генераторе вакансий; hours: сколько часов учёбы до получения;
 # fee: стоимость часа (списывается поминутно); need: что нужно получить заранее
 EDUCATION = {
-    "school": {"title": "Школа", "level": 1, "hours": 18, "fee": 25, "need": ()},
-    "college": {"title": "Колледж", "level": 2, "hours": 36, "fee": 50, "need": ("school",)},
-    "higher": {"title": "Высшее образование", "level": 3, "hours": 48, "fee": 100, "need": ("college",)},
-    "course_acc": {"title": "Курс «Бухгалтерия»", "level": 0, "hours": 18, "fee": 65, "need": ("school",)},
-    "course_med": {"title": "Курс «Медицина»", "level": 0, "hours": 24, "fee": 125, "need": ("college",)},
-    "course_driver": {"title": "Курс «Вождение»", "level": 0, "hours": 14, "fee": 55, "need": ("school",)},
-    "course_weld": {"title": "Курс «Сварка»", "level": 0, "hours": 20, "fee": 70, "need": ("school",)},
-    "course_prog": {"title": "Курс «Программирование»", "level": 0, "hours": 30, "fee": 90, "need": ("college",)},
+    "school": {"title": "Школа", "level": 1, "hours": 18, "fee": 20, "need": ()},
+    "college": {"title": "Колледж", "level": 2, "hours": 24, "fee": 50, "need": ("school",)},
+    "higher": {"title": "Высшее образование", "level": 3, "hours": 36, "fee": 100, "need": ("college",)},
+    "course_acc": {"title": "Курс «Бухгалтерия»", "level": 0, "hours": 12, "fee": 65, "need": ("school",)},
+    "course_med": {"title": "Курс «Медицина»", "level": 0, "hours": 16, "fee": 125, "need": ("college",)},
+    "course_driver": {"title": "Курс «Вождение»", "level": 0, "hours": 12, "fee": 55, "need": ("school",)},
+    "course_weld": {"title": "Курс «Сварка»", "level": 0, "hours": 16, "fee": 70, "need": ("school",)},
+    "course_prog": {"title": "Курс «Программирование»", "level": 0, "hours": 24, "fee": 90, "need": ("college",)},
 }
 EDU_SESSION_HOURS = (1, 2, 4)     # длительность одного занятия на выбор
 EDU_MIN_ENERGY = 25.0             # меньше энергии - на занятие не прийти
-EDU_ENERGY_RATE = -3.0            # энергия в час во время учёбы
+EDU_ENERGY_RATE = -3.5            # энергия в час во время учёбы
 EDU_HAPPY_RATE = -0.3             # счастье в час во время учёбы
 
 # ---------- Профессии ----------
 PROFESSIONS = {
     "loader": {"title": "Грузчик", "edu": (), "min_rep": 0, "kinds": ("once", "perm"), "wage": 42,
-               "shift": (4, 10), "energy": -8.0, "health": -1.2, "happy": -0.4,
+               "shift": (4, 8), "energy": -9.2, "health": -1.2, "happy": -0.4,
                "commute": (5, 15), "fare": 8, "off": (1, 2)},
-    "miner": {"title": "Шахтёр", "edu": (), "min_rep": 10, "kinds": ("once", "perm"), "wage": 55,
-              "shift": (6, 10), "energy": -9.0, "health": -1.8, "happy": -0.6,
+    "miner": {"title": "Шахтёр", "edu": (), "min_rep": 10, "kinds": ("once", "perm"), "wage": 48,
+              "shift": (5, 7), "energy": -10.4, "health": -1.8, "happy": -0.6,
               "commute": (15, 35), "fare": 15, "off": (1, 2)},
-    "courier": {"title": "Курьер", "edu": ("school",), "min_rep": 5, "kinds": ("once", "perm"), "wage": 44,
-                "shift": (2, 8), "energy": -5.5, "health": -0.4, "happy": -0.2,
+    "courier": {"title": "Курьер", "edu": ("school",), "min_rep": 5, "kinds": ("once", "perm"), "wage": 56,
+                "shift": (2, 8), "energy": -6.3, "health": -0.4, "happy": -0.2,
                 "commute": (5, 10), "fare": 0, "off": (0, 1)},
-    "cashier": {"title": "Кассир", "edu": ("school",), "min_rep": 10, "kinds": ("once", "perm"), "wage": 48,
-                "shift": (4, 8), "energy": -4.0, "health": -0.2, "happy": -0.5,
+    "cashier": {"title": "Кассир", "edu": ("school",), "min_rep": 10, "kinds": ("once", "perm"), "wage": 58,
+                "shift": (4, 8), "energy": -4.6, "health": -0.2, "happy": -0.5,
                 "commute": (15, 35), "fare": 8, "off": (1, 2)},
-    "clerk": {"title": "Офисный клерк", "edu": ("college",), "min_rep": 25, "kinds": ("perm",), "wage": 66,
-              "shift": (4, 8), "energy": -3.5, "health": -0.3, "happy": -0.5,
+    "clerk": {"title": "Офисный клерк", "edu": ("college",), "min_rep": 25, "kinds": ("perm",), "wage": 82,
+              "shift": (4, 8), "energy": -4.0, "health": -0.3, "happy": -0.5,
               "commute": (20, 40), "fare": 10, "off": (2, 2), "weekend": True},
     "accountant": {"title": "Бухгалтер", "edu": ("college", "course_acc"), "min_rep": 40, "kinds": ("once", "perm"),
-                   "wage": 85, "shift": (4, 8), "energy": -3.5, "health": -0.3, "happy": -0.7,
+                   "wage": 102, "shift": (4, 8), "energy": -4.0, "health": -0.3, "happy": -0.7,
                    "commute": (15, 35), "fare": 10, "off": (2, 2), "weekend": True},
-    "engineer": {"title": "Инженер", "edu": ("higher",), "min_rep": 55, "kinds": ("perm",), "wage": 120,
-                 "shift": (4, 10), "energy": -4.5, "health": -0.2, "happy": 0.2,
+    "engineer": {"title": "Инженер", "edu": ("higher",), "min_rep": 55, "kinds": ("perm",), "wage": 127,
+                 "shift": (4, 10), "energy": -5.2, "health": -0.2, "happy": 0.2,
                  "commute": (20, 30), "fare": 12, "off": (1, 2)},
     "doctor": {"title": "Врач", "edu": ("higher", "course_med"), "min_rep": 75, "kinds": ("perm",),
-               "wage": 190, "shift": (6, 12), "energy": -6.5, "health": -0.3, "happy": -0.9,
-               "commute": (15, 25), "fare": 12, "off": (0, 1)},
-    "janitor": {"title": "Дворник", "edu": (), "min_rep": 0, "kinds": ("once", "perm"), "wage": 36,
-                "shift": (3, 6), "energy": -3.0, "health": -0.3, "happy": -0.3,
+               "wage": 135, "shift": (6, 10), "energy": -7.5, "health": -0.3, "happy": -0.9,
+               "commute": (15, 25), "fare": 12, "off": (1, 2)},
+    "janitor": {"title": "Дворник", "edu": (), "min_rep": 0, "kinds": ("once",), "wage": 40,
+                "shift": (3, 6), "energy": -3.5, "health": -0.3, "happy": -0.3,
                 "commute": (5, 10), "fare": 0, "off": (1, 2), "weight": 0.5},
-    "guard": {"title": "Охранник", "edu": ("school",), "min_rep": 8, "kinds": ("perm",), "wage": 52,
-              "shift": (8, 12), "energy": -2.5, "health": -0.1, "happy": -0.8,
+    "guard": {"title": "Охранник", "edu": ("school",), "min_rep": 8, "kinds": ("perm",), "wage": 46,
+              "shift": (8, 12), "energy": -2.9, "health": -0.1, "happy": -0.8,
               "commute": (10, 25), "fare": 8, "off": (2, 3)},
     "driver": {"title": "Водитель", "edu": ("school", "course_driver"), "min_rep": 15,
-               "kinds": ("once", "perm"), "wage": 62, "shift": (4, 10), "energy": -4.0, "health": -0.2,
+               "kinds": ("once", "perm"), "wage": 56, "shift": (4, 10), "energy": -4.6, "health": -0.2,
                "happy": -0.3, "commute": (10, 20), "fare": 0, "off": (1, 2)},
     "welder": {"title": "Сварщик", "edu": ("college", "course_weld"), "min_rep": 30,
-               "kinds": ("once", "perm"), "wage": 92, "shift": (4, 10), "energy": -6.0, "health": -0.9,
+               "kinds": ("once", "perm"), "wage": 92, "shift": (4, 10), "energy": -6.9, "health": -0.9,
                "happy": -0.2, "commute": (15, 30), "fare": 10, "off": (1, 2)},
     "nurse": {"title": "Медсестра", "edu": ("college", "course_med"), "min_rep": 45, "kinds": ("perm",),
-              "wage": 100, "shift": (6, 12), "energy": -5.0, "health": -0.3, "happy": -0.6,
+              "wage": 81, "shift": (6, 12), "energy": -5.8, "health": -0.3, "happy": -0.6,
               "commute": (15, 30), "fare": 10, "off": (1, 2)},
-    "teacher": {"title": "Учитель", "edu": ("higher",), "min_rep": 60, "kinds": ("perm",), "wage": 105,
-                "shift": (4, 8), "energy": -3.5, "health": -0.1, "happy": 0.1,
+    "teacher": {"title": "Учитель", "edu": ("higher",), "min_rep": 60, "kinds": ("perm",), "wage": 115,
+                "shift": (6, 9), "energy": -4.0, "health": -0.1, "happy": 0.1,
                 "commute": (15, 30), "fare": 10, "off": (2, 2), "weekend": True},
     "programmer": {"title": "Программист", "edu": ("higher", "course_prog"), "min_rep": 65,
-                   "kinds": ("perm",), "wage": 150, "shift": (4, 10), "energy": -3.0, "health": -0.2,
+                   "kinds": ("perm",), "wage": 153, "shift": (4, 10), "energy": -3.5, "health": -0.2,
                    "happy": 0.3, "commute": (5, 10), "fare": 0, "off": (1, 2)},
 }
 
@@ -176,12 +178,12 @@ PERM_LIFE_HOURS = (24, 72)        # постоянной
 ONCE_WAGE_MULT = 1.10             # разовая платит больше постоянной
 HEAVY_PAY = 0.10                  # «тяжесть» d от -1 до +1
 HEAVY_LOAD = 0.15
-EDU_WEIGHTS = {0: 100, 1: 50, 2: 20, 3: 8}
-COURSE_WEIGHT_MULT = 0.5          # каждый курс умножает вес
+EDU_WEIGHTS = {0: 60, 1: 50, 2: 40, 3: 30}
+COURSE_WEIGHT_MULT = 0.7          # каждый курс умножает вес
 MAX_SHIFT_HOURS = 12
 SHIFT_STEP_MIN = 15               # длина смены кратна 15 минутам
 MIN_START_ENERGY = 30.0           # меньше энергии - на смену не выйти
-COMMUTE_ENERGY_RATE = -4.0        # энергия в час на дороге
+COMMUTE_ENERGY_RATE = -4.5        # энергия в час на дороге
 
 # ---------- Опыт по профессиям ----------
 EXP_MAX_LEVEL = 30
@@ -208,7 +210,7 @@ HOUSING_MOVE_COOLDOWN_HOURS = 24  # между переездами
 
 # ---------- Рынок (магазины) ----------
 ERRAND_QUANTA = 1                 # дорога в одну сторону (кванты по 5 минут)
-ERRAND_ENERGY_RATE = -3.0         # энергия в час на дороге в магазин
+ERRAND_ENERGY_RATE = -3.5         # энергия в час на дороге в магазин
 DEFAULT_DAILY_LIMIT = 6           # покупок одного товара за игровые сутки (если у товара нет своего лимита)
 # cats: какие категории товаров продаёт площадка; markup: наценка
 VENUES = {
@@ -220,17 +222,17 @@ VENUES = {
 GOODS = {
     "snack": {"title": "Перекус", "cat": "food", "price": 12, "energy": 3},
     "sandwich": {"title": "Бутерброд", "cat": "food", "price": 20, "energy": 5, "happy": 1},
-    "coffee": {"title": "Кофе", "cat": "food", "price": 22, "energy": 5, "happy": 1},
+    "coffee": {"title": "Кофе", "cat": "food", "price": 20, "energy": 5, "happy": 1},
     "juice": {"title": "Сок", "cat": "food", "price": 24, "energy": 2, "health": 1, "happy": 1},
-    "lunch": {"title": "Обед", "cat": "food", "price": 40, "energy": 8, "happy": 2},
+    "lunch": {"title": "Обед", "cat": "food", "price": 30, "energy": 8, "happy": 2},
     "choc": {"title": "Шоколад", "cat": "food", "price": 18, "energy": 1, "happy": 3},
     "fruit": {"title": "Фрукты", "cat": "food", "price": 30, "energy": 2, "health": 1},
-    "energy_drink": {"title": "Энергетик", "cat": "food", "price": 120, "energy": 15, "health": -3, "limit": 2},
-    "vitamins": {"title": "Витамины", "cat": "pharm", "price": 25, "health": 2},
-    "bandage": {"title": "Бинты", "cat": "pharm", "price": 30, "health": 4, "limit": 3},
-    "painkiller": {"title": "Обезболивающее", "cat": "pharm", "price": 55, "health": 7, "happy": 1, "limit": 3},
+    "energy_drink": {"title": "Энергетик", "cat": "food", "price": 50, "energy": 15, "health": -3, "limit": 2},
+    "vitamins": {"title": "Витамины", "cat": "pharm", "price": 16, "health": 2},
+    "bandage": {"title": "Бинты", "cat": "pharm", "price": 28, "health": 4, "limit": 3},
+    "painkiller": {"title": "Обезболивающее", "cat": "pharm", "price": 45, "health": 7, "happy": 1, "limit": 3},
     "medicine": {"title": "Лекарство", "cat": "pharm", "price": 60, "health": 10, "limit": 4},
-    "strong_med": {"title": "Сильный препарат", "cat": "pharm", "price": 200, "health": 25, "limit": 2},
+    "strong_med": {"title": "Сильный препарат", "cat": "pharm", "price": 125, "health": 25, "limit": 2},
     "sedative": {"title": "Успокоительное", "cat": "pharm", "price": 45, "happy": 6, "limit": 3},
 }
 
@@ -242,17 +244,17 @@ DIM_TIERS = ((2.0, 1.0), (3.0, 0.5), (None, 0.2))
 ENTERTAINMENT = {
     "park": {"title": "Прогулка в парке", "cost": 0, "hours": (1, 2, 3), "energy": -1.0, "health": 0.3, "happy": 4.0},
     "cinema": {"title": "Кино", "cost": 35, "hours": (2,), "energy": -0.5, "health": 0.0, "happy": 7.0},
-    "restaurant": {"title": "Ресторан", "cost": 150, "hours": (1, 2), "energy": 2.0, "health": 0.0, "happy": 8.0},
+    "restaurant": {"title": "Ресторан", "cost": 120, "hours": (1, 2), "energy": 2.0, "health": 0.0, "happy": 8.0},
     "gym": {"title": "Спортзал", "cost": 40, "hours": (1, 2), "energy": -5.0, "health": 1.2, "happy": 3.0},
-    "spa": {"title": "СПА-салон", "cost": 350, "hours": (1, 2, 3), "energy": 3.0, "health": 1.5, "happy": 9.0},
-    "concert": {"title": "Концерт", "cost": 500, "hours": (3,), "energy": -1.5, "health": 0.0, "happy": 11.0},
+    "spa": {"title": "СПА-салон", "cost": 250, "hours": (1, 2, 3), "energy": 3.0, "health": 1.5, "happy": 9.0},
+    "concert": {"title": "Концерт", "cost": 330, "hours": (3,), "energy": -1.5, "health": 0.0, "happy": 11.0},
     "library": {"title": "Библиотека", "cost": 10, "hours": (1, 2, 3), "energy": -0.5, "health": 0.0, "happy": 3.0},
-    "bowling": {"title": "Боулинг", "cost": 90, "hours": (1, 2), "energy": -2.0, "health": 0.3, "happy": 6.0},
-    "pool": {"title": "Бассейн", "cost": 70, "hours": (1, 2), "energy": -4.0, "health": 1.0, "happy": 4.0},
+    "bowling": {"title": "Боулинг", "cost": 60, "hours": (1, 2), "energy": -2.0, "health": 0.3, "happy": 6.0},
+    "pool": {"title": "Бассейн", "cost": 55, "hours": (1, 2), "energy": -4.0, "health": 1.0, "happy": 4.0},
     "fishing": {"title": "Рыбалка", "cost": 0, "hours": (2, 3, 4), "energy": -1.0, "health": 0.4, "happy": 3.5},
-    "theatre": {"title": "Театр", "cost": 300, "hours": (2, 3), "energy": -0.5, "health": 0.0, "happy": 9.5},
-    "bar": {"title": "Бар", "cost": 200, "hours": (1, 2, 3), "energy": 0.0, "health": -0.8, "happy": 7.0},
-    "amusement": {"title": "Парк аттракционов", "cost": 400, "hours": (3, 4), "energy": -3.0, "health": 0.0,
+    "theatre": {"title": "Театр", "cost": 220, "hours": (2, 3), "energy": -0.5, "health": 0.0, "happy": 9.5},
+    "bar": {"title": "Бар", "cost": 110, "hours": (1, 2, 3), "energy": 0.0, "health": -0.8, "happy": 7.0},
+    "amusement": {"title": "Парк аттракционов", "cost": 300, "hours": (3, 4), "energy": -3.0, "health": 0.0,
                   "happy": 12.0},
 }
 
@@ -260,24 +262,23 @@ ENTERTAINMENT = {
 BUFF_KINDS = {"stamina": "Выносливость", "learning": "Концентрация", "recovery": "Восстановление"}
 # cost: цена; power: сила (доля); hours: сколько действует после курса; lesson: длительность занятия, часов
 COURSES = {
-    "stamina_1": {"title": "Дыхательная гимнастика", "kind": "stamina", "cost": 300, "power": 0.08, "hours": 12, "lesson": 1},
-    "stamina_2": {"title": "Йога", "kind": "stamina", "cost": 900, "power": 0.15, "hours": 24, "lesson": 2},
-    "stamina_3": {"title": "Спортивная подготовка", "kind": "stamina", "cost": 2400, "power": 0.25, "hours": 48, "lesson": 3},
-    "stamina_4": {"title": "Марафонская подготовка", "kind": "stamina", "cost": 5000, "power": 0.35, "hours": 72,
+    "stamina_1": {"title": "Дыхательная гимнастика", "kind": "stamina", "cost": 20, "power": 0.08, "hours": 12, "lesson": 1},
+    "stamina_2": {"title": "Йога", "kind": "stamina", "cost": 50, "power": 0.15, "hours": 24, "lesson": 2},
+    "stamina_3": {"title": "Спортивная подготовка", "kind": "stamina", "cost": 180, "power": 0.25, "hours": 48, "lesson": 3},
+    "stamina_4": {"title": "Марафонская подготовка", "kind": "stamina", "cost": 460, "power": 0.35, "hours": 72,
                   "lesson": 4},
-    "learning_1": {"title": "Техника запоминания", "kind": "learning", "cost": 300, "power": 0.10, "hours": 12, "lesson": 1},
-    "learning_2": {"title": "Скорочтение", "kind": "learning", "cost": 900, "power": 0.20, "hours": 24, "lesson": 2},
-    "learning_3": {"title": "Интенсив «Фокус»", "kind": "learning", "cost": 2400, "power": 0.35, "hours": 48, "lesson": 3},
-    "learning_4": {"title": "Интенсив «Гений»", "kind": "learning", "cost": 5000, "power": 0.50, "hours": 72,
+    "learning_1": {"title": "Техника запоминания", "kind": "learning", "cost": 10, "power": 0.10, "hours": 12, "lesson": 1},
+    "learning_2": {"title": "Скорочтение", "kind": "learning", "cost": 30, "power": 0.20, "hours": 24, "lesson": 2},
+    "learning_3": {"title": "Интенсив «Фокус»", "kind": "learning", "cost": 115, "power": 0.35, "hours": 48, "lesson": 3},
+    "learning_4": {"title": "Интенсив «Гений»", "kind": "learning", "cost": 300, "power": 0.50, "hours": 72,
                    "lesson": 4},
-    "recovery_1": {"title": "Основы здорового сна", "kind": "recovery", "cost": 300, "power": 0.15, "hours": 12, "lesson": 1},
-    "recovery_2": {"title": "Курс реабилитации", "kind": "recovery", "cost": 900, "power": 0.30, "hours": 24, "lesson": 2},
-    "recovery_3": {"title": "Санаторная программа", "kind": "recovery", "cost": 2400, "power": 0.50, "hours": 48, "lesson": 3},
-    "recovery_4": {"title": "Курорт", "kind": "recovery", "cost": 5000, "power": 0.70, "hours": 72, "lesson": 4},
+    "recovery_1": {"title": "Основы здорового сна", "kind": "recovery", "cost": 15, "power": 0.15, "hours": 12, "lesson": 1},
+    "recovery_2": {"title": "Курс реабилитации", "kind": "recovery", "cost": 35, "power": 0.30, "hours": 24, "lesson": 2},
+    "recovery_3": {"title": "Санаторная программа", "kind": "recovery", "cost": 100, "power": 0.50, "hours": 48, "lesson": 3},
+    "recovery_4": {"title": "Курорт", "kind": "recovery", "cost": 210, "power": 0.70, "hours": 72, "lesson": 4},
 }
-COURSE_ENERGY_RATE = -2.0         # энергия в час во время занятия
+COURSE_ENERGY_RATE = -2.5         # энергия в час во время занятия
 COURSE_MIN_ENERGY = 25.0          # меньше энергии - на курс не пойти
-
 
 # ---------- Продукты, холодильник, готовка ----------
 FRIDGE_SLOTS = 10                 # слотов в холодильнике: один слот = один вид продукта

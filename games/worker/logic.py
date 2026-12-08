@@ -45,10 +45,12 @@ def next_midnight(dt: datetime, tz: tzinfo) -> datetime:
     return nxt.astimezone(UTC)
 
 def happy_mult(happiness: float) -> float:
-    """Множитель продуктивности: 0% -> 0.7, 50% -> 1.0, 100% -> 1.1."""
-    if happiness <= 50:
-        return R.HAPPY_MULT_MIN + (1.0 - R.HAPPY_MULT_MIN) * happiness / 50
-    return 1.0 + (R.HAPPY_MULT_MAX - 1.0) * (happiness - 50) / 50
+    """Множитель продуктивности."""
+    if happiness <= R.HAPPY_MID:
+        return R.HAPPY_MULT_MIN + (1.0 - R.HAPPY_MULT_MIN) * happiness / R.HAPPY_MID
+    if happiness >= R.HAPPY_HIGH:
+        return R.HAPPY_MULT_MAX
+    return 1.0 + (R.HAPPY_MULT_MAX - 1.0) * (happiness - R.HAPPY_MID) / (R.HAPPY_HIGH - R.HAPPY_MID)
 
 def income_tax(income: int) -> int:
     """Налог со всего дохода за неделю по ступенчатой шкале (ставка действует только на свою часть)."""
