@@ -262,20 +262,20 @@ ENTERTAINMENT = {
 BUFF_KINDS = {"stamina": "Выносливость", "learning": "Концентрация", "recovery": "Восстановление"}
 # cost: цена; power: сила (доля); hours: сколько действует после курса; lesson: длительность занятия, часов
 COURSES = {
-    "stamina_1": {"title": "Дыхательная гимнастика", "kind": "stamina", "cost": 20, "power": 0.08, "hours": 12, "lesson": 1},
-    "stamina_2": {"title": "Йога", "kind": "stamina", "cost": 50, "power": 0.15, "hours": 24, "lesson": 2},
-    "stamina_3": {"title": "Спортивная подготовка", "kind": "stamina", "cost": 180, "power": 0.25, "hours": 48, "lesson": 3},
-    "stamina_4": {"title": "Марафонская подготовка", "kind": "stamina", "cost": 460, "power": 0.35, "hours": 72,
+    "stamina_1": {"title": "Дыхательная гимнастика", "kind": "stamina", "cost": 15, "power": 0.12, "hours": 12, "lesson": 1},
+    "stamina_2": {"title": "Йога", "kind": "stamina", "cost": 55, "power": 0.17, "hours": 24, "lesson": 2},
+    "stamina_3": {"title": "Спортивная подготовка", "kind": "stamina", "cost": 195, "power": 0.25, "hours": 48, "lesson": 3},
+    "stamina_4": {"title": "Марафонская подготовка", "kind": "stamina", "cost": 435, "power": 0.34, "hours": 72,
                   "lesson": 4},
     "learning_1": {"title": "Техника запоминания", "kind": "learning", "cost": 10, "power": 0.10, "hours": 12, "lesson": 1},
     "learning_2": {"title": "Скорочтение", "kind": "learning", "cost": 45, "power": 0.20, "hours": 24, "lesson": 2},
     "learning_3": {"title": "Интенсив «Фокус»", "kind": "learning", "cost": 160, "power": 0.35, "hours": 48, "lesson": 3},
     "learning_4": {"title": "Интенсив «Гений»", "kind": "learning", "cost": 300, "power": 0.50, "hours": 72,
                    "lesson": 4},
-    "recovery_1": {"title": "Основы здорового сна", "kind": "recovery", "cost": 15, "power": 0.15, "hours": 12, "lesson": 1},
-    "recovery_2": {"title": "Курс реабилитации", "kind": "recovery", "cost": 35, "power": 0.30, "hours": 24, "lesson": 2},
-    "recovery_3": {"title": "Санаторная программа", "kind": "recovery", "cost": 100, "power": 0.50, "hours": 48, "lesson": 3},
-    "recovery_4": {"title": "Курорт", "kind": "recovery", "cost": 210, "power": 0.70, "hours": 72, "lesson": 4},
+    "recovery_1": {"title": "Основы здорового сна", "kind": "recovery", "cost": 15, "power": 0.24, "hours": 12, "lesson": 1},
+    "recovery_2": {"title": "Курс реабилитации", "kind": "recovery", "cost": 45, "power": 0.36, "hours": 24, "lesson": 2},
+    "recovery_3": {"title": "Санаторная программа", "kind": "recovery", "cost": 125, "power": 0.52, "hours": 48, "lesson": 3},
+    "recovery_4": {"title": "Курорт", "kind": "recovery", "cost": 250, "power": 0.86, "hours": 72, "lesson": 4},
 }
 COURSE_ENERGY_RATE = -2.5         # энергия в час во время занятия
 COURSE_MIN_ENERGY = 25.0          # меньше энергии - на курс не пойти
