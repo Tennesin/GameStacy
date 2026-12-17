@@ -10,7 +10,7 @@ import discord
 
 from core.locks import LockMap
 from core.players import esc
-from .rules import DEFAULT_PRESET, PRESETS, get_texts
+from .rules import DEFAULT_PRESET, ONE_USER_LIMIT, PRESETS, get_texts
 from .storage import Storage
 from .views import RouletteView
 
@@ -36,6 +36,7 @@ class RouletteController:
         self.bot = bot
         self.db = storage
         self.locks = LockMap()
+        self._warned_members: set = set()
 
     # ==================== Запуск (консоль) ====================
 
@@ -191,6 +192,28 @@ class RouletteController:
         top = max((r.position for r in me.roles), default=0)
         return role.position < top
 
+    async def _taken_roles(self, guild) -> set:
+        """ID ролей из ONE_USER_LIMIT, которые уже есть хотя бы у одного участника."""
+        limited = set()
+        for item in ONE_USER_LIMIT:
+            try:
+                limited.add(int(item))
+            except (TypeError, ValueError):
+                continue
+        roles = [r for r in guild.roles if r.id in limited]
+        if not roles:
+            return set()
+        if not guild.chunked:
+            try:
+                await guild.chunk()
+            except Exception as e:
+                if guild.id not in self._warned_members:
+                    self._warned_members.add(guild.id)
+                    log.warning("[%s] ONE_USER_LIMIT: список участников не загружен (%s). "
+                                "Включите Server Members Intent: проверка может быть неточной.",
+                                guild.name, e)
+        return {r.id for r in roles if r.members}
+
     @staticmethod
     async def _say(interaction: discord.Interaction, text: str):
         """Скрытый ответ: работает и до, и после defer()."""
@@ -231,6 +254,13 @@ class RouletteController:
             if not free:
                 await self._say(interaction, "Бот не может выдать эти роли. Сообщите администрации.")
                 return
+
+            taken = await self._taken_roles(guild)
+            if taken:
+                free = [r for r in free if r.id not in taken]
+                if not free:
+                    await self._say(interaction, texts["all_taken"])
+                    return
 
             role = random.choice(free)
             try:

@@ -32,8 +32,9 @@ class StacyBot(discord.Client):
     def __init__(self):
         intents = discord.Intents.none()
         intents.guilds = True
-        intents.guild_messages = True        # сообщения серверов
-        intents.message_content = True       # привилегированный: текст сообщений
+        intents.guild_messages = True       # сообщения серверов
+        intents.message_content = True      # привилегированный: текст сообщений
+        intents.members = True              # привилегированный: список участников
         super().__init__(intents=intents, max_messages=None)
         self.tree = app_commands.CommandTree(self)
         self.tree.on_error = on_tree_error
