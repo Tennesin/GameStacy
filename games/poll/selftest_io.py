@@ -7,6 +7,7 @@ from pathlib import Path
 from .logic import Candidate
 from .models import PollScript
 from .storage import Storage
+from .texts import board_text, result_texts, vote_answer
 
 U = [100000000000000000 + i for i in range(1, 7)]               # шесть «людей»
 
@@ -113,9 +114,36 @@ def test_purge(st):
         assert left == 0, table
     print("уборка: OK")
 
+def test_texts():
+    g = {"poll_id": 99999, "title": "Т" * 60, "body": "Ы" * 1000, "anonymous": 1, "status": "open"}
+    items = [Candidate(U[0] + i, "*" * 32, "u", "") for i in range(6)]       # «*» экранируется: 64 символа на ник
+    text = board_text(g, items, 0, 34, 200, 1893456000)
+    assert len(text) <= 1990 and "Голосовать" in text and "<t:1893456000:R>" in text   # хвост не обрезан
+    closed = board_text({**g, "status": "closed"}, [], 0, 1, 7, 1893456000)
+    assert "завершён" in closed and "Кандидаты" not in closed
+    assert "ошибк" in board_text({**g, "status": "aborted"}, [], 0, 1, 0, 1893456000)
+    assert "принят" in vote_answer("ok", "Анна")
+    assert all(vote_answer(v, "Анна") for v in ("voted", "closed", "self", "unknown", "?"))
+
+    names = {U[0]: "Анна", U[1]: "Вера", U[2]: "борис"}
+    anon = result_texts(7, "Лучший", True, names, {U[0]: 2, U[1]: 1, U[2]: 0}, [])
+    assert len(anon) == 1 and "Анна" in anon[0] and "66,7%" in anon[0]
+    assert "Вера" not in anon[0] and "кто за кого" not in anon[0]            # анонимно: только победитель
+    ballots = [(U[3], "Игорь", U[0]), (U[4], "Олег", U[0]), (U[1], "Вера", U[1])]
+    shown = "\n".join(result_texts(7, "Лучший", False, names, {U[0]: 2, U[1]: 1, U[2]: 0}, ballots))
+    assert "Игорь, Олег" in shown and "кто за кого" in shown.lower()
+    tie = result_texts(7, "Лучший", True, names, {U[0]: 2, U[1]: 2, U[2]: 0}, [])[0]
+    assert "Ничья" in tie and "по 2 голоса" in tie and "Анна" in tie and "Вера" in tie
+    assert "победителя нет" in result_texts(7, "Лучший", True, names, {U[0]: 0, U[1]: 0}, [])[0]
+    big = [(10 ** 17 + i, f"Избиратель {i:03d} " + "я" * 20, U[0]) for i in range(150)]
+    parts = result_texts(1, "X", False, names, {U[0]: 150, U[1]: 0, U[2]: 0}, big)
+    assert len(parts) > 1 and all(len(p) <= 1990 for p in parts)
+    print("тексты: OK")
+
 def main():
     for test in (test_scripts, test_poll, test_anonymous, test_purge):
         with_storage(test)
+    test_texts()
     print("Все проверки пройдены.")
 
 if __name__ == "__main__":

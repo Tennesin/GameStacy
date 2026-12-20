@@ -35,7 +35,7 @@ BUMP_LOOKAHEAD = 20        # сколько сообщений под табло
 GAMES = [
     "games.mini_games", "games.x_o", "games.jumanji",
     "games.ludo", "games.worker", "games.counting",
-    "games.role_roulette",
+    "games.role_roulette", "games.poll",
 ]   # мини-игры подключаются первыми
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")

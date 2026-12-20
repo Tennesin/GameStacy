@@ -116,3 +116,30 @@ def summary(counts: dict) -> dict:
     win = winners_of(counts)
     top = counts[win[0]] if win else 0
     return {"total": total, "top": top, "winners": win, "percent": percent_text(top, total)}
+
+def each_votes(n: int) -> str:
+    """«по 1 голосу», «по 2 голоса», «по 5 голосов» (для ничьей)."""
+    if n % 10 == 1 and n % 100 != 11:
+        return f"по {n} голосу"
+    return f"по {n} {plural_votes(n)}"
+
+def chunk_lines(lines: list, limit: int) -> list:
+    """Склеивает строки в сообщения не длиннее limit. Одна слишком длинная строка режется на части."""
+    out, cur = [], ""
+    for line in lines:
+        while len(line) > limit:
+            if cur:
+                out.append(cur)
+                cur = ""
+            out.append(line[:limit])
+            line = line[limit:]
+        if not cur:
+            cur = line
+        elif len(cur) + 1 + len(line) <= limit:
+            cur += "\n" + line
+        else:
+            out.append(cur)
+            cur = line
+    if cur:
+        out.append(cur)
+    return out

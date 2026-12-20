@@ -57,41 +57,40 @@ class PollScript:
         """Список участников одной строкой (для поля в редакторе)."""
         return " ".join([str(u) for u in self.users] + [f"role:{r}" for r in self.roles])
 
+    def validate_fields(self) -> list:
+        """Ошибки в имени, названии и тексте (без списка участников)."""
+        errors = []
+        if not _NAME_RE.match(self.script or ""):
+            errors.append(f"Имя сценария: от 1 до {POLL_SCRIPT_NAME_MAX} символов, только буквы, цифры, "
+                          "«_» и «-» (без пробелов).")
+        elif self.script.lower() in POLL_RESERVED_NAMES:
+            errors.append(f"Имя «{self.script}» зарезервировано командой -poll. Выберите другое.")
+        title = (self.title or "").strip()
+        if not title:
+            errors.append("У опроса нет названия.")
+        elif len(title) > POLL_TITLE_MAX:
+            errors.append(f"Название длиннее {POLL_TITLE_MAX} символов.")
+        text = (self.text or "").strip()
+        if not text:
+            errors.append("У опроса нет текста.")
+        elif len(text) > POLL_TEXT_MAX:
+            errors.append(f"Текст длиннее {POLL_TEXT_MAX} символов.")
+        return errors
+
+    def validate_participants(self) -> list:
+        """Ошибки в списке участников."""
+        if not self.users and not self.roles:
+            return ["Не указано ни одного участника или роли."]
+        errors = []
+        if any(x < MIN_SNOWFLAKE for x in self.users + self.roles):
+            errors.append("В списке есть значение, которое не похоже на ID Discord (нужно 17 и более цифр).")
+        if len(self.users) > POLL_MAX_CANDIDATES:
+            errors.append(f"Участников-людей больше {POLL_MAX_CANDIDATES}: это предел одного опроса.")
+        return errors
+
     def validate(self) -> list:
-        def validate_fields(self) -> list:
-            """Ошибки в имени, названии и тексте (без списка участников)."""
-            errors = []
-            if not _NAME_RE.match(self.script or ""):
-                errors.append(f"Имя сценария: от 1 до {POLL_SCRIPT_NAME_MAX} символов, только буквы, цифры, "
-                              "«_» и «-» (без пробелов).")
-            elif self.script.lower() in POLL_RESERVED_NAMES:
-                errors.append(f"Имя «{self.script}» зарезервировано командой -poll. Выберите другое.")
-            title = (self.title or "").strip()
-            if not title:
-                errors.append("У опроса нет названия.")
-            elif len(title) > POLL_TITLE_MAX:
-                errors.append(f"Название длиннее {POLL_TITLE_MAX} символов.")
-            text = (self.text or "").strip()
-            if not text:
-                errors.append("У опроса нет текста.")
-            elif len(text) > POLL_TEXT_MAX:
-                errors.append(f"Текст длиннее {POLL_TEXT_MAX} символов.")
-            return errors
-
-        def validate_participants(self) -> list:
-            """Ошибки в списке участников."""
-            if not self.users and not self.roles:
-                return ["Не указано ни одного участника или роли."]
-            errors = []
-            if any(x < MIN_SNOWFLAKE for x in self.users + self.roles):
-                errors.append("В списке есть значение, которое не похоже на ID Discord (нужно 17 и более цифр).")
-            if len(self.users) > POLL_MAX_CANDIDATES:
-                errors.append(f"Участников-людей больше {POLL_MAX_CANDIDATES}: это предел одного опроса.")
-            return errors
-
-        def validate(self) -> list:
-            """Список всех ошибок (пустой - сценарий годный)."""
-            return self.validate_fields() + self.validate_participants()
+        """Список всех ошибок (пустой - сценарий годный)."""
+        return self.validate_fields() + self.validate_participants()
 
     def to_dict(self) -> dict:
         return {"format": FORMAT_VERSION, "script": self.script, "title": self.title, "text": self.text,

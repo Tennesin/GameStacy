@@ -3,8 +3,8 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from .logic import (
-    Candidate, check_vote, has_next, has_prev, merge_participants, page_slice, parse_duration,
-    percent_text, plural_votes, selectable, sort_candidates, summary, winners_of,
+    Candidate, check_vote, chunk_lines, each_votes, has_next, has_prev, merge_participants, page_slice,
+    parse_duration, percent_text, plural_votes, selectable, sort_candidates, summary, winners_of,
 )
 from .models import PollFormatError, PollScript, parse_participants
 from .rules import POLL_MAX_CANDIDATES
@@ -105,6 +105,15 @@ def test_results():
         "голос", "голоса", "голосов", "голосов", "голосов", "голос", "голоса", "голосов", "голосов"]
     print("итоги: OK")
 
+def test_chunks():
+    assert chunk_lines(["aaaaa", "bbbbb", "ccccc"], 11) == ["aaaaa\nbbbbb", "ccccc"]
+    assert chunk_lines(["x" * 25], 10) == ["x" * 10, "x" * 10, "x" * 5]
+    assert chunk_lines(["шапка", "x" * 25], 10) == ["шапка", "x" * 10, "x" * 10, "x" * 5]
+    assert chunk_lines([], 10) == []
+    assert [each_votes(n) for n in (1, 2, 5, 11, 21, 22)] == [
+        "по 1 голосу", "по 2 голоса", "по 5 голосов", "по 11 голосов", "по 21 голосу", "по 22 голоса"]
+    print("склейка строк и «по N голосов»: OK")
+
 def main():
     test_participants()
     test_script()
@@ -112,6 +121,7 @@ def main():
     test_candidates()
     test_vote()
     test_results()
+    test_chunks()
     print("Все проверки пройдены.")
 
 if __name__ == "__main__":
