@@ -1,0 +1,113 @@
+"""Формат сценария опроса: чтение и запись JSON, разбор списка участников, проверка.
+Про Discord и БД ничего не знает. Этим модулем пользуются и редактор на ПК, и сервер."""
+import json
+import re
+from dataclasses import dataclass, field
+
+from .rules import (
+    POLL_RESERVED_NAMES, POLL_ROLE_PREFIXES, POLL_SCRIPT_NAME_MAX, POLL_TEXT_MAX, POLL_TITLE_MAX,
+)
+
+FORMAT_VERSION = 1
+_NAME_RE = re.compile(r"^[\w\-]{1,%d}$" % POLL_SCRIPT_NAME_MAX)
+
+class PollFormatError(ValueError):
+    """Файл сценария повреждён или записан не в том формате."""
+
+def _is_id(token: str) -> bool:
+    return token.isascii() and token.isdigit() and len(token) >= 17
+
+def parse_participants(text) -> tuple:
+    """«123… role:456… 789…» -> (ID пользователей, ID ролей, текст ошибки или None).
+    Разделители: пробел, запятая, точка с запятой, перенос строки. Повторы убираются."""
+    users, roles = [], []
+    for raw in re.split(r"[\s,;]+", str(text or "").strip()):
+        if not raw:
+            continue
+        tok, is_role = raw.lower(), False
+        for prefix in POLL_ROLE_PREFIXES:
+            if tok.startswith(prefix):
+                tok, is_role = tok[len(prefix):], True
+                break
+        if not _is_id(tok):
+            return [], [], (f"«{raw}» не похоже на ID (нужно 17 и более цифр). "
+                            "Роль пишется так: role:ID.")
+        target = roles if is_role else users
+        if int(tok) not in target:
+            target.append(int(tok))
+    return users, roles, None
+
+def _to_bool(value) -> bool:
+    if isinstance(value, str):
+        return value.strip().lower() in ("yes", "y", "true", "1", "да")
+    return bool(value)
+
+@dataclass
+class PollScript:
+    script: str = ""                                   # имя сценария для консоли
+    title: str = ""                                    # название опроса (попадает на картинку)
+    text: str = ""                                     # текст опроса
+    anonymous: bool = True
+    users: list = field(default_factory=list)          # ID участников-людей
+    roles: list = field(default_factory=list)          # ID ролей (раскрываются при запуске)
+
+    def participants_text(self) -> str:
+        """Список участников одной строкой (для поля в редакторе)."""
+        return " ".join([str(u) for u in self.users] + [f"role:{r}" for r in self.roles])
+
+    def validate(self) -> list:
+        """Список ошибок (пустой - сценарий годный)."""
+        errors = []
+        if not _NAME_RE.match(self.script or ""):
+            errors.append(f"Имя сценария: от 1 до {POLL_SCRIPT_NAME_MAX} символов, только буквы, цифры, "
+                          "«_» и «-» (без пробелов).")
+        elif self.script.lower() in POLL_RESERVED_NAMES:
+            errors.append(f"Имя «{self.script}» зарезервировано командой -poll. Выберите другое.")
+        title = (self.title or "").strip()
+        if not title:
+            errors.append("У опроса нет названия.")
+        elif len(title) > POLL_TITLE_MAX:
+            errors.append(f"Название длиннее {POLL_TITLE_MAX} символов.")
+        text = (self.text or "").strip()
+        if not text:
+            errors.append("У опроса нет текста.")
+        elif len(text) > POLL_TEXT_MAX:
+            errors.append(f"Текст длиннее {POLL_TEXT_MAX} символов.")
+        if not self.users and not self.roles:
+            errors.append("Не указано ни одного участника или роли.")
+        return errors
+
+    def to_dict(self) -> dict:
+        return {"format": FORMAT_VERSION, "script": self.script, "title": self.title, "text": self.text,
+                "anonymous": bool(self.anonymous), "users": list(self.users), "roles": list(self.roles)}
+
+    def to_json(self) -> str:
+        return json.dumps(self.to_dict(), ensure_ascii=False, indent=1)
+
+    @classmethod
+    def from_dict(cls, data) -> "PollScript":
+        """Проверяет только устройство файла. Смысл (длины, пустота) проверяет validate()."""
+        if not isinstance(data, dict):
+            raise PollFormatError("Сценарий должен быть объектом JSON.")
+        if data.get("format") != FORMAT_VERSION:
+            raise PollFormatError(f"Неизвестная версия формата сценария: {data.get('format')!r}.")
+        ids = {}
+        for key in ("users", "roles"):
+            raw = data.get(key, [])
+            if not isinstance(raw, list):
+                raise PollFormatError(f"Поле {key} должно быть списком.")
+            try:
+                ids[key] = list(dict.fromkeys(int(x) for x in raw))
+            except (TypeError, ValueError):
+                raise PollFormatError(f"В поле {key} есть значение, которое не является ID.")
+        return cls(script=str(data.get("script") or "").strip(), title=str(data.get("title") or "").strip(),
+                   text=str(data.get("text") or "").strip(), anonymous=_to_bool(data.get("anonymous", True)),
+                   users=ids["users"], roles=ids["roles"])
+
+    @classmethod
+    def from_json(cls, text: str) -> "PollScript":
+        try:
+            data = json.loads(text)
+        except ValueError as e:
+            raise PollFormatError(f"Файл не похож на JSON: {e}")
+        return cls.from_dict(data)
