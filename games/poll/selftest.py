@@ -7,6 +7,7 @@ from .logic import (
     percent_text, plural_votes, selectable, sort_candidates, summary, winners_of,
 )
 from .models import PollFormatError, PollScript, parse_participants
+from .rules import POLL_MAX_CANDIDATES
 
 TZ = ZoneInfo("Asia/Tashkent")
 NOW = datetime(2030, 1, 1, 12, 0, tzinfo=TZ)
@@ -36,6 +37,12 @@ def test_script():
     d = s.to_dict()
     d["users"], d["roles"] = [], []
     assert PollScript.from_dict(d).validate()
+    d = s.to_dict()
+    d["users"] = [5]
+    assert PollScript.from_dict(d).validate()                          # не похоже на ID Discord
+    d["users"] = [10 ** 16 + i for i in range(POLL_MAX_CANDIDATES + 1)]
+    assert PollScript.from_dict(d).validate()                          # больше предела
+    assert PollScript.from_dict(s.to_dict()).validate_fields() == []
     for bad in ("не json", "[]", '{"format": 99}', '{"format": 1, "users": 5}',
                 '{"format": 1, "users": ["abc"]}'):
         try:
