@@ -81,3 +81,14 @@ def result_texts(poll_id: int, title: str, anonymous: bool, names: dict, counts:
         for target in sorted(by, key=lambda t: (-len(by[t]), _name(names, t).casefold(), t)):
             lines.append(f"**{esc(_name(names, target))}** - {len(by[target])}: " + ", ".join(by[target]))
     return chunk_lines(lines, limit)
+
+def stats_line(s: dict, many: bool) -> str:
+    """Строка под победителем на картинке: «5 голосов · 50%»; при ничьей «по 2 голоса · 40% у каждого».
+    s - результат logic.summary()."""
+    if many:
+        return f"{each_votes(s['top'])} · {s['percent']} у каждого"
+    return f"{s['top']} {plural_votes(s['top'])} · {s['percent']}"
+
+def total_line(total: int) -> str:
+    """Серая строка на картинке: от чего считался процент."""
+    return f"Всего проголосовало: {total}"

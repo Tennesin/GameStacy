@@ -1,13 +1,17 @@
 """Проверка хранилища опроса (позже здесь же картинка и тексты). Запуск из корня проекта:
     python -m games.poll.selftest_io"""
+import io
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from PIL import Image, ImageDraw
+
 from .logic import Candidate
 from .models import PollScript
+from .render import W, WinnerToken, clean_text, render_result
 from .storage import Storage
-from .texts import board_text, result_texts, vote_answer
+from .texts import board_text, result_texts, stats_line, total_line, vote_answer
 
 U = [100000000000000000 + i for i in range(1, 7)]               # шесть «людей»
 
@@ -94,6 +98,14 @@ def test_anonymous(st):
     assert st.get(pid)["status"] == "aborted" and st.vote(pid, U[4], "Олег", U[0]) == "closed"
     print("анонимность: OK")
 
+def test_deadline(st):
+    late = st.create_poll(1, 10, make_script("late"), datetime.now(timezone.utc) - timedelta(seconds=5), cands())
+    st.set_message(late, 701)
+    assert st.vote(late, U[3], "Игорь", U[0]) == "closed"           # срок вышел, а таймер ещё не закрыл опрос
+    assert st.counts(late)[U[0]] == 0 and not st.has_voted(late, U[3])
+    assert st.finish(late) and st.get(late)["status"] == "closed"
+    print("срок: OK")
+
 def test_purge(st):
     done = st.create_poll(1, 10, make_script("done", False), ends(), cands())
     st.set_message(done, 601)
@@ -140,11 +152,61 @@ def test_texts():
     assert len(parts) > 1 and all(len(p) <= 1990 for p in parts)
     print("тексты: OK")
 
+def fake_avatar(color) -> bytes:
+    im = Image.new("RGB", (256, 256), color)
+    ImageDraw.Draw(im).ellipse((68, 40, 188, 160), fill=(255, 255, 255))
+    ImageDraw.Draw(im).ellipse((28, 150, 228, 330), fill=(255, 255, 255))
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    return buf.getvalue()
+
+def test_render():
+    assert clean_text("Анна 😀🔥  ❤️ <:x:123456789012345678>") == "Анна"
+    assert clean_text("") == "" and clean_text(None) == ""
+    assert stats_line({"top": 5, "percent": "50%"}, False) == "5 голосов · 50%"
+    assert stats_line({"top": 2, "percent": "40%"}, True) == "по 2 голоса · 40% у каждого"
+    assert total_line(10) == "Всего проголосовало: 10"
+    try:
+        render_result("x", [], "", "")
+        raise AssertionError("пустой список победителей должен отклоняться")
+    except ValueError:
+        pass
+
+    def win(i, name, color=None):
+        return WinnerToken(U[0] + i, name, fake_avatar(color) if color else None)
+
+    colors = [(200, 80, 80), (80, 160, 220), (90, 190, 120), (230, 190, 60), (170, 110, 220)]
+    four = [win(i, n, colors[i]) for i, n in enumerate(("Анна", "Борис", "Вера", "Глеб"))]
+    cases = {
+        "1_single": ("Лучший игрок", [win(0, "Анна", colors[0])], "5 голосов · 50%", "Всего проголосовало: 10", 0),
+        "2_no_avatar": ("Лучший игрок", [win(1, "Борис")], "1 голос · 100%", "Всего проголосовало: 1", 0),
+        "3_tie2": ("Лучший игрок", four[:2], "по 2 голоса · 40% у каждого", "Всего проголосовало: 5", 0),
+        "4_tie3": ("Лучший игрок", four[:3], "по 2 голоса · 33,3% у каждого", "Всего проголосовало: 6", 0),
+        "5_tie4": ("Лучший игрок", four, "по 2 голоса · 25% у каждого", "Всего проголосовало: 8", 0),
+        "6_tie_extra": ("Лучший игрок", four, "по 2 голоса · 12,5% у каждого", "Всего проголосовало: 16", 3),
+        "7_long": ("Самый невероятно длинный и подробный вопрос года среди всех", [win(0, "Анна", colors[0])],
+                   "5 голосов · 50%", "Всего проголосовало: 10", 0),
+        "8_emoji": ("Итоги 🏆 года", [win(2, "Вера 😀🔥✨ " + "Я" * 40, colors[2])],
+                    "5 голосов · 50%", "Всего проголосовало: 10", 0),
+        "9_oneword": ("Ы" * 60, [win(3, "Глеб", colors[3])], "5 голосов · 50%", "Всего проголосовало: 10", 0),
+    }
+    out = Path("poll_preview")
+    out.mkdir(exist_ok=True)
+    for name, (title, winners, stats, total, extra) in cases.items():
+        png = render_result(title, winners, stats, total, extra)
+        assert png[:4] == b"\x89PNG"
+        w, h = Image.open(io.BytesIO(png)).size
+        assert w == W and 300 <= h <= 1400, (name, w, h)
+        (out / f"{name}.png").write_bytes(png)
+        print(f"  {name}.png: {w}x{h}, {len(png) // 1024} КБ")
+    print("картинка итога: OK")
+
 def main():
-    for test in (test_scripts, test_poll, test_anonymous, test_purge):
+    for test in (test_scripts, test_poll, test_anonymous, test_deadline, test_purge):
         with_storage(test)
     test_texts()
-    print("Все проверки пройдены.")
+    test_render()
+    print("Все проверки пройдены. Картинки: poll_preview/")
 
 if __name__ == "__main__":
     main()

@@ -4,7 +4,7 @@ from contextlib import suppress
 
 import discord
 
-from core.errors import is_expired
+from core.errors import is_expired, report_error
 from .logic import has_next, has_prev, page_slice
 from .rules import POLL_CONFIRM_SECONDS
 from .texts import CANCEL_TEXT, TIMEOUT_TEXT, confirm_text, pick_text
@@ -43,8 +43,8 @@ class PollView(discord.ui.View):
     async def on_error(self, interaction, error, item):
         if is_expired(error):
             return
-        await self.ctrl.fail(interaction, self.poll_id, error)
         self.stop()
+        await report_error(interaction, error, ephemeral=True)
 
 class VoteView(discord.ui.View):
     """Скрытое окно голосования: выпадающий список (по POLL_PAGE_SIZE человек, со своим листанием),

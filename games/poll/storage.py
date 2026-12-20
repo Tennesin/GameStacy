@@ -182,15 +182,14 @@ class Storage:
         return self.con.execute("SELECT COUNT(*) FROM voters WHERE poll_id=?", (poll_id,)).fetchone()[0]
 
     def vote(self, poll_id: int, voter_id: int, voter_name: str, target_id: int) -> str:
-        """Записывает голос одной транзакцией (отметка голосующего и счётчик вместе).
-        Результат: 'ok' / 'closed' (опрос закрыт) / 'voted' (уже голосовал) / 'self' (за себя нельзя) /
-        'unknown' (нет такого опроса или кандидата). У анонимного опроса ник и выбор не сохраняются."""
+        """Записывает голос одной транзакцией (отметка голосующего и счётчик вместе)."""
         with self.con:
-            poll = self.con.execute("SELECT status, anonymous FROM polls WHERE poll_id=?", (poll_id,)).fetchone()
+            poll = self.con.execute(
+                "SELECT status, anonymous, ends_utc FROM polls WHERE poll_id=?", (poll_id,)).fetchone()
             if poll is None:
                 return "unknown"
-            if poll["status"] != "open":
-                return "closed"
+            if poll["status"] != "open" or datetime.fromisoformat(poll["ends_utc"]) <= self.clock.now():
+                return "closed"                      # срок вышел, а таймер ещё не закрыл опрос (например, после перезапуска)
             ids = {r[0] for r in self.con.execute("SELECT uid FROM candidates WHERE poll_id=?", (poll_id,))}
             verdict = check_vote(voter_id, target_id, ids, self.has_voted(poll_id, voter_id))
             if verdict != "ok":
