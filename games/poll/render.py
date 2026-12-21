@@ -9,7 +9,7 @@ from functools import lru_cache
 from typing import Optional
 from PIL import Image, ImageDraw, ImageOps
 
-from .rules import POLL_BG_DIM
+from .rules import POLL_BG_DIM, POLL_BG_H, POLL_BG_W
 from core.imaging import font as _font, render_in_thread
 
 RESAMPLE = getattr(Image, "Resampling", Image).LANCZOS
@@ -28,7 +28,6 @@ STATS_SIZE, MORE_SIZE = 42, 28            # «5 голосов · 50%» и «Е�
 
 # ---------- Цвета ----------
 BG_TOP, BG_BOTTOM = (38, 41, 52), (22, 24, 30)
-FRAME = (110, 92, 40)
 GOLD = (255, 214, 64)
 WHITE = (255, 255, 255)
 MUTED = (160, 166, 180)
@@ -171,7 +170,7 @@ def _background(w: int, h: int, custom: Optional[bytes] = None):
 
 def render_result(title: str, winners: list, stats: str, extra: int = 0,
                   background: Optional[bytes] = None) -> bytes:
-    """PNG-итог опроса."""
+    """PNG-итог опроса. Со своим фоном картинка имеет пропорции фона, поэтому он виден целиком."""
     if not winners:
         raise ValueError("Нет победителей для картинки.")
     cap = max(AVATAR_DIA)
@@ -200,15 +199,17 @@ def render_result(title: str, winners: list, stats: str, extra: int = 0,
     stats_f = _font(_s(STATS_SIZE))[0]
     more_f = _font(_s(MORE_SIZE))[0]
 
-    height = (PAD + dia + 24 + name_h + 20 + 4 + 22
-              + len(title_lines) * _lh(title_size) + 20 + _lh(STATS_SIZE)
-              + (_lh(MORE_SIZE) if extra else 0) + PAD)
+    content_h = (dia + 24 + name_h + 20 + 4 + 22
+                 + len(title_lines) * _lh(title_size) + 20 + _lh(STATS_SIZE)
+                 + (_lh(MORE_SIZE) if extra else 0))
+    height = content_h + 2 * PAD
+    if background:
+        height = max(height, round(W * POLL_BG_H / POLL_BG_W))        # 900x720 для фона 1800x1440
 
     img = _background(_s(W), _s(height), background)
     d = ImageDraw.Draw(img)
-    d.rounded_rectangle((_s(10), _s(10), _s(W - 10), _s(height - 10)), radius=_s(26), outline=FRAME, width=_s(3))
 
-    y = PAD
+    y = (height - content_h) // 2                                     # содержимое по центру по высоте
     x0 = (W - (n * dia + (n - 1) * GAP)) / 2
     for i, tok in enumerate(winners):
         x = x0 + i * (dia + GAP)

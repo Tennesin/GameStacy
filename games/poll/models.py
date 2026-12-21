@@ -4,16 +4,18 @@ import base64
 import binascii
 import json
 import re
+import unicodedata
 from dataclasses import dataclass, field
 
 from .rules import (
-    POLL_BG_MAX_BYTES, POLL_MAX_CANDIDATES, POLL_RESERVED_NAMES, POLL_ROLE_PREFIXES,
+    POLL_BG_MAX_BYTES, POLL_EMOJI_MAX, POLL_MAX_CANDIDATES, POLL_RESERVED_NAMES, POLL_ROLE_PREFIXES,
     POLL_SCRIPT_NAME_MAX, POLL_TEXT_MAX, POLL_TITLE_MAX,
 )
 
 FORMAT_VERSION = 1
 MIN_SNOWFLAKE = 10 ** 16               # ID Discord: 17 и более цифр
 _NAME_RE = re.compile(r"^[\w\-]{1,%d}$" % POLL_SCRIPT_NAME_MAX)
+_CUSTOM_EMOJI_RE = re.compile(r"^<a?:\w{2,32}:\d{17,20}>$")     # эмодзи сервера: <:имя:ID>
 
 class PollFormatError(ValueError):
     """Файл сценария повреждён или записан не в том формате."""
@@ -55,6 +57,14 @@ def decode_background(text):
     except (binascii.Error, ValueError):
         return None
 
+def is_valid_emoji(text: str) -> bool:
+    """Обычный эмодзи (сам символ) или эмодзи сервера в виде <:имя:ID>. Текст вроде «:fire:» не годится."""
+    if _CUSTOM_EMOJI_RE.match(text):
+        return True
+    if len(text) > POLL_EMOJI_MAX or any(c.isspace() or (c.isalpha() and c != "ℹ") for c in text):
+        return False
+    return any(unicodedata.category(c) == "So" or c in "\ufe0f\u20e3" for c in text)
+
 @dataclass
 class PollScript:
     script: str = ""                                   # имя сценария для консоли
@@ -64,13 +74,14 @@ class PollScript:
     users: list = field(default_factory=list)          # ID участников-людей
     roles: list = field(default_factory=list)          # ID ролей (раскрываются при запуске)
     background: str = ""                               # необязательный фон итоговой картинки: JPEG в base64
+    emoji: str = ""                                    # значок в заголовке; пусто - стандартный
 
     def participants_text(self) -> str:
         """Список участников одной строкой (для поля в редакторе)."""
         return " ".join([str(u) for u in self.users] + [f"role:{r}" for r in self.roles])
 
     def validate_fields(self) -> list:
-        """Ошибки в имени, названии и тексте (без списка участников)."""
+        """Ошибки в имени, названии, тексте, значке и фоне (без списка участников)."""
         errors = []
         if not _NAME_RE.match(self.script or ""):
             errors.append(f"Имя сценария: от 1 до {POLL_SCRIPT_NAME_MAX} символов, только буквы, цифры, "
@@ -87,6 +98,8 @@ class PollScript:
             errors.append("У опроса нет текста.")
         elif len(text) > POLL_TEXT_MAX:
             errors.append(f"Текст длиннее {POLL_TEXT_MAX} символов.")
+        if self.emoji and not is_valid_emoji(self.emoji):
+            errors.append("Значок заголовка: вставьте сам эмодзи или код эмодзи сервера вида <:имя:ID>.")
         if self.background:
             raw = decode_background(self.background)
             if raw is None:
@@ -113,7 +126,9 @@ class PollScript:
     def to_dict(self) -> dict:
         data = {"format": FORMAT_VERSION, "script": self.script, "title": self.title, "text": self.text,
                 "anonymous": bool(self.anonymous), "users": list(self.users), "roles": list(self.roles)}
-        if self.background:                            # без фона поле не пишется: старые файлы и новые совпадают
+        if self.emoji:                                 # пустые необязательные поля не пишутся
+            data["emoji"] = self.emoji
+        if self.background:
             data["background"] = self.background
         return data
 
@@ -139,7 +154,8 @@ class PollScript:
         return cls(script=str(data.get("script") or "").strip(), title=str(data.get("title") or "").strip(),
                    text=str(data.get("text") or "").strip(), anonymous=_to_bool(data.get("anonymous", True)),
                    users=ids["users"], roles=ids["roles"],
-                   background=str(data.get("background") or "").strip())
+                   background=str(data.get("background") or "").strip(),
+                   emoji=str(data.get("emoji") or "").strip())
 
     @classmethod
     def from_json(cls, text: str) -> "PollScript":

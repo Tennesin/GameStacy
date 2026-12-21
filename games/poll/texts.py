@@ -1,7 +1,7 @@
 """Тексты опроса для игроков. Числа берутся из rules.py. Про Discord и БД ничего не знает."""
 from core.players import esc
 from .logic import chunk_lines, each_votes, plural_votes, summary
-from .rules import POLL_CONFIRM_SECONDS, POLL_MESSAGE_LIMIT, POLL_PAGE_SIZE
+from .rules import POLL_CONFIRM_SECONDS, POLL_DEFAULT_EMOJI, POLL_MESSAGE_LIMIT, POLL_PAGE_SIZE
 
 CLOSED_TEXT = "Этот опрос уже завершён."
 VOTED_TEXT = "Вы уже проголосовали: изменить голос нельзя."
@@ -14,9 +14,13 @@ OPEN_NOTE = "👁 Опрос открытый: в итогах будет вид
 HOW_TO = ("Нажмите «Голосовать»: окно выбора видно только вам. "
           "Голосовать за себя нельзя, изменить голос потом не получится.")
 
+def header_emoji(g) -> str:
+    """Значок заголовка по строке БД опроса."""
+    return (g["emoji"] if "emoji" in g.keys() else None) or POLL_DEFAULT_EMOJI
+
 def board_text(g, items: list, page: int, pages: int, voted: int, ends_ts: int) -> str:
     """Публичное сообщение опроса. g - строка БД; items - кандидаты текущей страницы."""
-    lines = [f"## 🗳 {g['title']}", g["body"], ""]
+    lines = [f"## {header_emoji(g)} {g['title']}", g["body"], ""]
     status = g["status"]
     if status == "open":
         lines.append("👥 **Кандидаты**" + (f" · страница {page + 1} из {pages}" if pages > 1 else ""))
@@ -31,15 +35,15 @@ def board_text(g, items: list, page: int, pages: int, voted: int, ends_ts: int) 
         lines.append("⚠️ Опрос закрыт из-за технической ошибки.")
     return "\n".join(lines)[:POLL_MESSAGE_LIMIT]
 
-def pick_text(title: str, page: int, pages: int) -> str:
+def pick_text(title: str, emoji: str, page: int, pages: int) -> str:
     """Скрытое окно: выбор кандидата."""
     tail = f" (страница {page + 1} из {pages})" if pages > 1 else ""
-    return (f"🗳 **{title}**\nВыберите в списке, за кого вы голосуете{tail}. Себя выбрать нельзя. "
+    return (f"{emoji} **{title}**\nВыберите в списке, за кого вы голосуете{tail}. Себя выбрать нельзя. "
             f"Если ничего не нажимать {POLL_CONFIRM_SECONDS} с, окно закроется само.")
 
-def confirm_text(title: str, name: str) -> str:
+def confirm_text(title: str, emoji: str, name: str) -> str:
     """Скрытое окно: подтверждение."""
-    return (f"🗳 **{title}**\nВы голосуете за **{esc(name)}**.\n"
+    return (f"{emoji} **{title}**\nВы голосуете за **{esc(name)}**.\n"
             "⚠️ Изменить голос потом будет нельзя. Подтвердить?")
 
 def vote_answer(verdict: str, name: str) -> str:
@@ -56,9 +60,7 @@ def _name(names: dict, uid: int) -> str:
 
 def result_texts(poll_id: int, title: str, anonymous: bool, names: dict, counts: dict,
                  ballots: list, limit: int = POLL_MESSAGE_LIMIT) -> list:
-    """Итоги опроса: список сообщений не длиннее limit.
-    names: {ID кандидата: ник}; counts: {ID: голосов}; ballots: [(ID голосующего, его ник, ID выбранного)].
-    Анонимный опрос: только победитель(и), число голосов и процент. Открытый: ещё и «кто за кого»."""
+    """Итоги опроса."""
     s = summary(counts)
     lines = [f"## 🏁 {title}", "Опрос завершён."]
     if not s["winners"]:

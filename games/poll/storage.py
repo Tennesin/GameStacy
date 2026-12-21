@@ -61,6 +61,9 @@ MIGRATIONS = [
     """
     ALTER TABLE polls ADD COLUMN background TEXT;   -- копия фона сценария (base64 JPEG); NULL - стандартный фон
     """,
+    """
+    ALTER TABLE polls ADD COLUMN emoji TEXT;        -- копия значка сценария; NULL - стандартный
+    """,
 ]
 
 _POLL_FIELDS = {"message_id", "page", "status", "result"}
@@ -112,15 +115,16 @@ class Storage:
 
     def create_poll(self, guild_id: int, channel_id: int, script: PollScript, ends: datetime,
                     candidates: list) -> int:
-        """Опрос и снимок кандидатов одной транзакцией. Название, текст и анонимность копируются в опрос."""
+        """Опрос и снимок кандидатов одной транзакцией. Название, текст, значок и анонимность копируются в опрос."""
         now = self._now()
         ends_s = ends.astimezone(UTC).replace(microsecond=0).isoformat()
         with self.con:
             cur = self.con.execute(
                 "INSERT INTO polls (guild_id, channel_id, script_name, title, body, anonymous, status, "
-                "ends_utc, background, created_utc, updated_utc) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?)",
+                "ends_utc, background, emoji, created_utc, updated_utc) "
+                "VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?)",
                 (guild_id, channel_id, script.script, script.title, script.text, int(script.anonymous),
-                 ends_s, script.background or None, now, now))
+                 ends_s, script.background or None, script.emoji or None, now, now))
             poll_id = cur.lastrowid
             self.con.executemany(
                 "INSERT OR IGNORE INTO candidates (poll_id, uid, name, username, avatar_url) "

@@ -50,9 +50,9 @@ class VoteView(discord.ui.View):
     """Скрытое окно голосования: выпадающий список (по POLL_PAGE_SIZE человек, со своим листанием),
     затем подтверждение «Вы голосуете за X». Голос записывается только по кнопке «Подтвердить»."""
 
-    def __init__(self, ctrl, poll_id: int, title: str, options: list):
+    def __init__(self, ctrl, poll_id: int, title: str, emoji: str, options: list):
         super().__init__(timeout=POLL_CONFIRM_SECONDS)
-        self.ctrl, self.poll_id, self.title = ctrl, poll_id, title
+        self.ctrl, self.poll_id, self.title, self.emoji = ctrl, poll_id, title, emoji
         self.options = options                     # кандидаты, которых этот человек вправе выбрать
         self.page = 0
         self.target = None                         # выбранный кандидат (экран подтверждения)
@@ -62,9 +62,9 @@ class VoteView(discord.ui.View):
     @property
     def text(self) -> str:
         if self.target is not None:
-            return confirm_text(self.title, self.target.name)
+            return confirm_text(self.title, self.emoji, self.target.name)
         _items, page, pages = page_slice(self.options, self.page)
-        return pick_text(self.title, page, pages)
+        return pick_text(self.title, self.emoji, page, pages)
 
     def _button(self, label: str, style, callback, row=None):
         b = discord.ui.Button(label=label, style=style, row=row)

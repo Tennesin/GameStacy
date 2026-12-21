@@ -22,7 +22,7 @@ if str(ROOT) not in sys.path:
 
 from games.poll.models import PollFormatError, PollScript, decode_background, parse_participants
 from games.poll.rules import (
-    POLL_BG_DIM, POLL_BG_H, POLL_BG_MAX_BYTES, POLL_BG_QUALITY, POLL_BG_W,
+    POLL_BG_DIM, POLL_BG_H, POLL_BG_MAX_BYTES, POLL_BG_QUALITY, POLL_BG_W, POLL_DEFAULT_EMOJI,
     POLL_SCRIPT_NAME_MAX, POLL_TEXT_MAX, POLL_TITLE_MAX,
 )
 
@@ -34,8 +34,11 @@ SERVER_DIR = "/home/ubuntu/stacy/polls_import"          # куда файл кл
 HELP_TEXT = """ПОЛЯ
   Имя сценария - короткое слово для консоли: -poll ИМЯ ID_канала срок.
     Буквы, цифры, «_» и «-», без пробелов. Слова list и stop заняты.
-  Название опроса - попадёт на итоговую картинку («ПОБЕДИТЕЛЬ название»). Не длиннее %(title)d символов.
+  Название опроса - попадёт на итоговую картинку. Не длиннее %(title)d символов.
   Текст опроса - то, что увидят в сообщении с кнопкой «Голосовать». Не длиннее %(text)d символов.
+  Значок заголовка - эмодзи перед названием в сообщении опроса. Пусто - %(emoji)s.
+    Обычный эмодзи вставляется самим символом (в Windows: Win + точка).
+    Эмодзи сервера - кодом <:имя:ID>. Чтобы узнать код, отправьте в Discord \\:имя:
   Анонимный опрос - после голосования не сохраняется, кто за кого проголосовал; в итогах только
     число голосов победителя и его процент. Если галочки нет, в итогах будет список «кто за кого».
   Участники (кандидаты) - ID пользователей и ролей через пробел, запятую или с новой строки.
@@ -45,7 +48,6 @@ HELP_TEXT = """ПОЛЯ
   Фон итоговой картинки - необязательная своя картинка вместо стандартного тёмного фона.
     Подходят PNG, JPG, WEBP, BMP. Лучше всего 1800 x 1440 (пропорции 5:4), не меньше 900 x 720.
     Редактор сам обрежет по центру и сожмёт. Поверх накладывается затемнение, чтобы читался текст.
-    Края картинки могут обрезаться: важное держите ближе к центру.
 
 КНОПКИ
   Проверить - показывает все ошибки сразу.
@@ -54,7 +56,7 @@ HELP_TEXT = """ПОЛЯ
 
 ГОРЯЧИЕ КЛАВИШИ
   Ctrl+N новый, Ctrl+O открыть, Ctrl+S сохранить, Ctrl+Shift+S сохранить как, Ctrl+E проверить""" % {
-    "title": POLL_TITLE_MAX, "text": POLL_TEXT_MAX}
+    "title": POLL_TITLE_MAX, "text": POLL_TEXT_MAX, "emoji": POLL_DEFAULT_EMOJI}
 
 def safe_name(name: str) -> str:
     """Имя для файла: только латиница, цифры, «_» и «-». Настоящее имя сценария лежит внутри файла."""
@@ -83,6 +85,7 @@ class PollEditor:
 
         self.script_var = tk.StringVar()
         self.title_var = tk.StringVar()
+        self.emoji_var = tk.StringVar()
         self.anon_var = tk.BooleanVar(value=True)
         self.title_count = tk.StringVar()
         self.text_count = tk.StringVar()
@@ -159,6 +162,13 @@ class PollEditor:
         self.body = self._text(main, 5, 7)
         opts = ttk.Frame(main)
         opts.grid(row=6, column=0, sticky="we", pady=(8, 0))
+        emoji_row = ttk.Frame(opts)
+        emoji_row.pack(fill="x", pady=(0, 6))
+        ttk.Label(emoji_row, text="Значок заголовка:").pack(side="left")
+        emoji_entry = ttk.Entry(emoji_row, textvariable=self.emoji_var, width=36)
+        emoji_entry.pack(side="left", padx=6)
+        emoji_entry.bind("<Control-KeyPress>", self.on_ctrl)
+        ttk.Label(emoji_row, text=f"пусто - {POLL_DEFAULT_EMOJI}", foreground="#6b7380").pack(side="left")
         ttk.Checkbutton(opts, text="Анонимный опрос: после голосования не сохраняется, кто за кого проголосовал",
                         variable=self.anon_var).pack(anchor="w")
         bg_row = ttk.Frame(opts)
@@ -190,7 +200,7 @@ class PollEditor:
         self.report.grid(row=0, column=0, sticky="nsew")
         sb.grid(row=0, column=1, sticky="ns")
 
-        for var in (self.script_var, self.title_var, self.anon_var):     # подписка после создания всех полей
+        for var in (self.script_var, self.title_var, self.emoji_var, self.anon_var):
             var.trace_add("write", self.on_change)
         root.bind("<Control-KeyPress>", self.on_ctrl)
         root.protocol("WM_DELETE_WINDOW", self.on_close)
@@ -253,7 +263,8 @@ class PollEditor:
         users, roles, err = parse_participants(self.people.get("1.0", "end"))
         script = PollScript(script=self.script_var.get().strip(), title=self.title_var.get().strip(),
                             text=self.body.get("1.0", "end").strip(), anonymous=bool(self.anon_var.get()),
-                            users=users, roles=roles, background=self.bg_b64)
+                            users=users, roles=roles, background=self.bg_b64,
+                            emoji=self.emoji_var.get().strip())
         return script, err
 
     @staticmethod
@@ -267,6 +278,7 @@ class PollEditor:
         self._loading = True
         self.script_var.set(s.script)
         self.title_var.set(s.title)
+        self.emoji_var.set(s.emoji)
         self.anon_var.set(s.anonymous)
         self._set_text(self.body, s.text)
         self._set_text(self.people, s.participants_text())
@@ -343,6 +355,7 @@ class PollEditor:
             lines = ["✅ Сценарий проверен: ошибок нет."]
         if err is None:
             lines += ["", f"Имя для консоли: {s.script or '—'}",
+                      f"Значок заголовка: {s.emoji or POLL_DEFAULT_EMOJI}",
                       f"Анонимный: {'да' if s.anonymous else 'нет (в итогах будет список «кто за кого»)'}",
                       f"Фон: {'свой' if s.background else 'стандартный'}",
                       f"Участников-людей: {len(s.users)}, ролей: {len(s.roles)}"]

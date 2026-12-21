@@ -18,7 +18,8 @@ from .render import WinnerToken, render_result_async
 from .rules import POLL_IMAGE_MAX_WINNERS, POLL_REFRESH_SECONDS, POLL_TIMER_CHUNK_SECONDS
 from .storage import Storage
 from .texts import (
-    CLOSED_TEXT, NOBODY_TEXT, VOTED_TEXT, board_text, result_texts, stats_line, vote_answer,
+    CLOSED_TEXT, NOBODY_TEXT, VOTED_TEXT, board_text, header_emoji,
+    result_texts, stats_line, vote_answer,
 )
 from .views import PollView, VoteView
 from .models import decode_background
@@ -191,7 +192,7 @@ class PollController:
         if not options:
             await interaction.response.send_message(NOBODY_TEXT, ephemeral=True)
             return
-        view = VoteView(self, poll_id, g["title"], options)
+        view = VoteView(self, poll_id, g["title"], header_emoji(g), options)
         await interaction.response.send_message(view.text, view=view, ephemeral=True)
         view.origin = interaction
 
