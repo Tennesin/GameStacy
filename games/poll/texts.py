@@ -88,7 +88,3 @@ def stats_line(s: dict, many: bool) -> str:
     if many:
         return f"{each_votes(s['top'])} · {s['percent']} у каждого"
     return f"{s['top']} {plural_votes(s['top'])} · {s['percent']}"
-
-def total_line(total: int) -> str:
-    """Серая строка на картинке: от чего считался процент."""
-    return f"Всего проголосовало: {total}"

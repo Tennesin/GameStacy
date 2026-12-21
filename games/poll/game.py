@@ -18,7 +18,7 @@ from .render import WinnerToken, render_result_async
 from .rules import POLL_IMAGE_MAX_WINNERS, POLL_REFRESH_SECONDS, POLL_TIMER_CHUNK_SECONDS
 from .storage import Storage
 from .texts import (
-    CLOSED_TEXT, NOBODY_TEXT, VOTED_TEXT, board_text, result_texts, stats_line, total_line, vote_answer,
+    CLOSED_TEXT, NOBODY_TEXT, VOTED_TEXT, board_text, result_texts, stats_line, vote_answer,
 )
 from .views import PollView, VoteView
 
@@ -228,8 +228,7 @@ class PollController:
             extra = len(ordered) - len(shown)
             avatars = await load_avatars({u: cands[u].avatar_url for u in shown if u in cands})
             tokens = [WinnerToken(u, names.get(u, ""), avatars.get(u)) for u in shown]
-            return await render_result_async(g["title"], tokens, stats_line(s, len(ordered) > 1),
-                                             total_line(s["total"]), extra)
+            return await render_result_async(g["title"], tokens, stats_line(s, len(ordered) > 1), extra)
         except Exception:
             log.exception("Не удалось нарисовать итог опроса #%s", g["poll_id"])
             return None

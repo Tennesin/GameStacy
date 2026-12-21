@@ -23,9 +23,8 @@ AVATAR_DIA = {1: 260, 2: 210, 3: 180, 4: 150}      # диаметр аватар
 RING = 6                                  # толщина золотого кольца
 NAME_SIZE, NAME_MIN = 60, 30              # ник единственного победителя
 MULTI_NAME_SIZE, MULTI_NAME_MIN = 30, 18  # ники при ничьей (под аватарками)
-LABEL_SIZE = 38                           # «ПОБЕДИТЕЛЬ»
-CAPTION_MAX, CAPTION_MIN = 50, 28         # название опроса
-STATS_SIZE, TOTAL_SIZE = 42, 28           # «5 голосов · 50%» и «Всего проголосовало»
+CAPTION_MAX, CAPTION_MIN = 50, 28         # название опроса (золотое)
+STATS_SIZE, MORE_SIZE = 42, 28            # «5 голосов · 50%» и «Ещё победителей: N»
 
 # ---------- Цвета ----------
 BG_TOP, BG_BOTTOM = (38, 41, 52), (22, 24, 30)
@@ -158,9 +157,10 @@ def _background(w: int, h: int):
 
 # ---------- Сборка картинки ----------
 
-def render_result(title: str, winners: list, stats: str, total: str, extra: int = 0) -> bytes:
+def render_result(title: str, winners: list, stats: str, extra: int = 0) -> bytes:
     """PNG-итог опроса. winners - WinnerToken (по алфавиту); extra - сколько победителей при ничьей
-    не поместилось на картинку. stats и total - готовые строки («5 голосов · 50%», «Всего проголосовало: 10»)."""
+    не поместилось на картинку. stats - готовая строка («5 голосов · 50%»). Слова «Победитель»
+    и общее число голосов на картинке не пишутся: они есть в текстовых итогах."""
     if not winners:
         raise ValueError("Нет победителей для картинки.")
     cap = max(AVATAR_DIA)
@@ -168,17 +168,14 @@ def render_result(title: str, winners: list, stats: str, total: str, extra: int 
         extra += len(winners) - cap
         winners = winners[:cap]
     n = len(winners)
-    many = n + extra > 1
 
     _f, cyr = _font(20)
     names = [clean_text(t.name) or "?" for t in winners]
     title = clean_text(title)
-    if cyr:
-        label = "ПОБЕДИТЕЛИ" if many else "ПОБЕДИТЕЛЬ"
-        more = f"Ещё победителей: {extra}"
-    else:                                                             # шрифта с кириллицей нет: подпись по-английски, остальное ASCII
-        label, more = ("WINNERS" if many else "WINNER"), f"+{extra} more"
-        names, title, stats, total = [_ascii(x) for x in names], _ascii(title), _ascii(stats), _ascii(total)
+    more = f"Ещё победителей: {extra}"
+    if not cyr:                                                       # шрифта с кириллицей нет: всё в ASCII
+        more = f"+{extra} more"
+        names, title, stats = [_ascii(x) for x in names], _ascii(title), _ascii(stats)
 
     dia = AVATAR_DIA[n]
     inner = W - 2 * PAD
@@ -188,14 +185,13 @@ def render_result(title: str, winners: list, stats: str, total: str, extra: int 
     else:
         name_fonts = [_fit_one(x, MULTI_NAME_SIZE, MULTI_NAME_MIN, dia + GAP - 10) for x in names]
         name_h = _lh(MULTI_NAME_SIZE)
-    label_f = _font(_s(LABEL_SIZE))[0]
     title_f, title_size, title_lines = _fit_title(title, inner)
     stats_f = _font(_s(STATS_SIZE))[0]
-    total_f = _font(_s(TOTAL_SIZE))[0]
+    more_f = _font(_s(MORE_SIZE))[0]
 
-    height = (PAD + dia + 24 + name_h + 20 + 4 + 22 + _lh(LABEL_SIZE) + 6
-              + len(title_lines) * _lh(title_size) + 20 + _lh(STATS_SIZE) + _lh(TOTAL_SIZE)
-              + (_lh(TOTAL_SIZE) if extra else 0) + PAD)
+    height = (PAD + dia + 24 + name_h + 20 + 4 + 22
+              + len(title_lines) * _lh(title_size) + 20 + _lh(STATS_SIZE)
+              + (_lh(MORE_SIZE) if extra else 0) + PAD)
 
     img = _background(_s(W), _s(height))
     d = ImageDraw.Draw(img)
@@ -218,23 +214,19 @@ def render_result(title: str, winners: list, stats: str, total: str, extra: int 
 
     d.rounded_rectangle((_s(W / 2 - 60), _s(y), _s(W / 2 + 60), _s(y + 4)), radius=_s(2), fill=GOLD)
     y += 4 + 22
-    _center(d, _s(W / 2), _s(y), label, label_f, GOLD)
-    y += _lh(LABEL_SIZE) + 6
-    for line in title_lines:
-        _center(d, _s(W / 2), _s(y), line, title_f, WHITE)
+    for line in title_lines:                                          # название опроса золотым цветом
+        _center(d, _s(W / 2), _s(y), line, title_f, GOLD)
         y += _lh(title_size)
     y += 20
     _center(d, _s(W / 2), _s(y), stats, stats_f, WHITE)
     y += _lh(STATS_SIZE)
-    _center(d, _s(W / 2), _s(y), total, total_f, MUTED)
-    y += _lh(TOTAL_SIZE)
     if extra:
-        _center(d, _s(W / 2), _s(y), more, total_f, MUTED)
+        _center(d, _s(W / 2), _s(y), more, more_f, MUTED)
 
     buf = io.BytesIO()
     img.resize((W, height), RESAMPLE).save(buf, "PNG", compress_level=3)
     return buf.getvalue()
 
-async def render_result_async(title: str, winners: list, stats: str, total: str, extra: int = 0) -> bytes:
+async def render_result_async(title: str, winners: list, stats: str, extra: int = 0) -> bytes:
     """Рисует в отдельном потоке (по одной картинке за раз на весь бот)."""
-    return await render_in_thread(render_result, title, list(winners), stats, total, extra)
+    return await render_in_thread(render_result, title, list(winners), stats, extra)

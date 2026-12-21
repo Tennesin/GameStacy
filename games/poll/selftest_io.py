@@ -11,7 +11,7 @@ from .logic import Candidate
 from .models import PollScript
 from .render import W, WinnerToken, clean_text, render_result
 from .storage import Storage
-from .texts import board_text, result_texts, stats_line, total_line, vote_answer
+from .texts import board_text, result_texts, stats_line, vote_answer
 
 U = [100000000000000000 + i for i in range(1, 7)]               # шесть «людей»
 
@@ -165,9 +165,8 @@ def test_render():
     assert clean_text("") == "" and clean_text(None) == ""
     assert stats_line({"top": 5, "percent": "50%"}, False) == "5 голосов · 50%"
     assert stats_line({"top": 2, "percent": "40%"}, True) == "по 2 голоса · 40% у каждого"
-    assert total_line(10) == "Всего проголосовало: 10"
     try:
-        render_result("x", [], "", "")
+        render_result("x", [], "")
         raise AssertionError("пустой список победителей должен отклоняться")
     except ValueError:
         pass
@@ -178,22 +177,21 @@ def test_render():
     colors = [(200, 80, 80), (80, 160, 220), (90, 190, 120), (230, 190, 60), (170, 110, 220)]
     four = [win(i, n, colors[i]) for i, n in enumerate(("Анна", "Борис", "Вера", "Глеб"))]
     cases = {
-        "1_single": ("Лучший игрок", [win(0, "Анна", colors[0])], "5 голосов · 50%", "Всего проголосовало: 10", 0),
-        "2_no_avatar": ("Лучший игрок", [win(1, "Борис")], "1 голос · 100%", "Всего проголосовало: 1", 0),
-        "3_tie2": ("Лучший игрок", four[:2], "по 2 голоса · 40% у каждого", "Всего проголосовало: 5", 0),
-        "4_tie3": ("Лучший игрок", four[:3], "по 2 голоса · 33,3% у каждого", "Всего проголосовало: 6", 0),
-        "5_tie4": ("Лучший игрок", four, "по 2 голоса · 25% у каждого", "Всего проголосовало: 8", 0),
-        "6_tie_extra": ("Лучший игрок", four, "по 2 голоса · 12,5% у каждого", "Всего проголосовало: 16", 3),
+        "1_single": ("Лучший игрок", [win(0, "Анна", colors[0])], "5 голосов · 50%", 0),
+        "2_no_avatar": ("Лучший игрок", [win(1, "Борис")], "1 голос · 100%", 0),
+        "3_tie2": ("Лучший игрок", four[:2], "по 2 голоса · 40% у каждого", 0),
+        "4_tie3": ("Лучший игрок", four[:3], "по 2 голоса · 33,3% у каждого", 0),
+        "5_tie4": ("Лучший игрок", four, "по 2 голоса · 25% у каждого", 0),
+        "6_tie_extra": ("Лучший игрок", four, "по 2 голоса · 12,5% у каждого", 3),
         "7_long": ("Самый невероятно длинный и подробный вопрос года среди всех", [win(0, "Анна", colors[0])],
-                   "5 голосов · 50%", "Всего проголосовало: 10", 0),
-        "8_emoji": ("Итоги 🏆 года", [win(2, "Вера 😀🔥✨ " + "Я" * 40, colors[2])],
-                    "5 голосов · 50%", "Всего проголосовало: 10", 0),
-        "9_oneword": ("Ы" * 60, [win(3, "Глеб", colors[3])], "5 голосов · 50%", "Всего проголосовало: 10", 0),
+                   "5 голосов · 50%", 0),
+        "8_emoji": ("Итоги 🏆 года", [win(2, "Вера 😀🔥✨ " + "Я" * 40, colors[2])], "5 голосов · 50%", 0),
+        "9_oneword": ("Ы" * 60, [win(3, "Глеб", colors[3])], "5 голосов · 50%", 0),
     }
     out = Path("poll_preview")
     out.mkdir(exist_ok=True)
-    for name, (title, winners, stats, total, extra) in cases.items():
-        png = render_result(title, winners, stats, total, extra)
+    for name, (title, winners, stats, extra) in cases.items():
+        png = render_result(title, winners, stats, extra)
         assert png[:4] == b"\x89PNG"
         w, h = Image.open(io.BytesIO(png)).size
         assert w == W and 300 <= h <= 1400, (name, w, h)
