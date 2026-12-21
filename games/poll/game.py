@@ -21,6 +21,7 @@ from .texts import (
     CLOSED_TEXT, NOBODY_TEXT, VOTED_TEXT, board_text, result_texts, stats_line, vote_answer,
 )
 from .views import PollView, VoteView
+from .models import decode_background
 
 log = logging.getLogger("stacy.poll")
 NO_PINGS = discord.AllowedMentions.none()
@@ -228,7 +229,8 @@ class PollController:
             extra = len(ordered) - len(shown)
             avatars = await load_avatars({u: cands[u].avatar_url for u in shown if u in cands})
             tokens = [WinnerToken(u, names.get(u, ""), avatars.get(u)) for u in shown]
-            return await render_result_async(g["title"], tokens, stats_line(s, len(ordered) > 1), extra)
+            return await render_result_async(g["title"], tokens, stats_line(s, len(ordered) > 1), extra,
+                                             decode_background(g["background"]))
         except Exception:
             log.exception("Не удалось нарисовать итог опроса #%s", g["poll_id"])
             return None

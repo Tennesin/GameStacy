@@ -6,18 +6,27 @@
 Использует ту же модель и проверку, что и сама игра (games/poll/models.py), поэтому результат
 совместим с командой -pollscript import. Горячие клавиши с буквами рассчитаны на Windows
 (работают в любой раскладке)."""
+import base64
+import io
 import re
 import sys
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
+from PIL import Image, ImageOps, ImageTk
+
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))                       # чтобы работал import games..., core..., config
+    sys.path.insert(0, str(ROOT))
 
-from games.poll.models import PollFormatError, PollScript, parse_participants
-from games.poll.rules import POLL_SCRIPT_NAME_MAX, POLL_TEXT_MAX, POLL_TITLE_MAX
+from games.poll.models import PollFormatError, PollScript, decode_background, parse_participants
+from games.poll.rules import (
+    POLL_BG_DIM, POLL_BG_H, POLL_BG_MAX_BYTES, POLL_BG_QUALITY, POLL_BG_W,
+    POLL_SCRIPT_NAME_MAX, POLL_TEXT_MAX, POLL_TITLE_MAX,
+)
+
+RESAMPLE = getattr(Image, "Resampling", Image).LANCZOS
 
 POLLS_DIR = ROOT / "polls_export"                       # папка по умолчанию в окнах «Открыть/Сохранить»
 SERVER_DIR = "/home/ubuntu/stacy/polls_import"          # куда файл кладётся на сервере
@@ -33,6 +42,10 @@ HELP_TEXT = """ПОЛЯ
     Роль пишется так: role:123456789012345678 (также допустимо r: и роль:).
     Роли раскрываются в людей в момент запуска опроса на сервере; боты не берутся.
   Голосовать может любой участник сервера, но выбрать самого себя нельзя.
+  Фон итоговой картинки - необязательная своя картинка вместо стандартного тёмного фона.
+    Подходят PNG, JPG, WEBP, BMP. Лучше всего 1800 x 1440 (пропорции 5:4), не меньше 900 x 720.
+    Редактор сам обрежет по центру и сожмёт. Поверх накладывается затемнение, чтобы читался текст.
+    Края картинки могут обрезаться: важное держите ближе к центру.
 
 КНОПКИ
   Проверить - показывает все ошибки сразу.
@@ -47,12 +60,26 @@ def safe_name(name: str) -> str:
     """Имя для файла: только латиница, цифры, «_» и «-». Настоящее имя сценария лежит внутри файла."""
     return re.sub(r"[^A-Za-z0-9_-]+", "_", name).strip("_") or "poll"
 
+def prepare_background(im: "Image.Image") -> bytes:
+    """Картинка -> JPEG нужного размера (обрезка по центру до 5:4), не тяжелее POLL_BG_MAX_BYTES."""
+    im = ImageOps.exif_transpose(im).convert("RGB")
+    im = ImageOps.fit(im, (POLL_BG_W, POLL_BG_H), RESAMPLE)
+    for quality in (POLL_BG_QUALITY, 70, 60, 50):
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=quality, optimize=True)
+        if buf.tell() <= POLL_BG_MAX_BYTES:
+            return buf.getvalue()
+    raise ValueError("Не удалось сжать картинку до допустимого размера: возьмите менее детальную.")
+
 class PollEditor:
     def __init__(self, root: tk.Tk):
         self.root = root
         self.path = None                                # файл, в который сохраняем
         self.dirty = False
         self._loading = False                           # идёт заполнение полей из сценария: изменений нет
+        self.bg_b64 = ""                                # фон сценария (JPEG в base64); пусто - стандартный
+        self.bg_photo = None                            # ссылка на превью (иначе картинку удалит сборщик мусора)
+        self.bg_var = tk.StringVar()
 
         self.script_var = tk.StringVar()
         self.title_var = tk.StringVar()
@@ -130,8 +157,18 @@ class PollEditor:
         self.title_entry = self._entry(main, 3, self.title_var)
         self._caption(main, 4, "Текст опроса (его увидят в сообщении)", self.text_count)
         self.body = self._text(main, 5, 7)
-        ttk.Checkbutton(main, text="Анонимный опрос: после голосования не сохраняется, кто за кого проголосовал",
-                        variable=self.anon_var).grid(row=6, column=0, sticky="w", pady=(8, 0))
+        opts = ttk.Frame(main)
+        opts.grid(row=6, column=0, sticky="we", pady=(8, 0))
+        ttk.Checkbutton(opts, text="Анонимный опрос: после голосования не сохраняется, кто за кого проголосовал",
+                        variable=self.anon_var).pack(anchor="w")
+        bg_row = ttk.Frame(opts)
+        bg_row.pack(fill="x", pady=(6, 0))
+        ttk.Label(bg_row, text="Фон итоговой картинки:").pack(side="left")
+        ttk.Button(bg_row, text="Выбрать…", command=self.pick_background).pack(side="left", padx=6)
+        ttk.Button(bg_row, text="Убрать", command=self.clear_background).pack(side="left")
+        ttk.Label(bg_row, textvariable=self.bg_var, foreground="#6b7380").pack(side="left", padx=10)
+        self.bg_thumb = ttk.Label(bg_row)
+        self.bg_thumb.pack(side="right")
         self._caption(main, 7, "Участники: ID пользователей и ролей через пробел или запятую; роль - role:ID",
                       self.people_count)
         self.people = self._text(main, 8, 7)
@@ -216,7 +253,7 @@ class PollEditor:
         users, roles, err = parse_participants(self.people.get("1.0", "end"))
         script = PollScript(script=self.script_var.get().strip(), title=self.title_var.get().strip(),
                             text=self.body.get("1.0", "end").strip(), anonymous=bool(self.anon_var.get()),
-                            users=users, roles=roles)
+                            users=users, roles=roles, background=self.bg_b64)
         return script, err
 
     @staticmethod
@@ -233,12 +270,67 @@ class PollEditor:
         self.anon_var.set(s.anonymous)
         self._set_text(self.body, s.text)
         self._set_text(self.people, s.participants_text())
+        self.set_background(s.background, mark=False)
         self._loading = False
         self.path = Path(path) if path else None
         self.dirty = False
         self.show_report("")
         self.update_counters()
         self.update_title()
+
+    # ==================== Фон итоговой картинки ====================
+
+    def set_background(self, b64: str, mark: bool = True):
+        """Запоминает фон и обновляет подпись и превью. mark: считать сценарий изменённым."""
+        self.bg_b64 = b64
+        self.bg_photo = None
+        raw = decode_background(b64)
+        if not raw:
+            self.bg_var.set("нет (стандартный тёмный фон)")
+            self.bg_thumb.config(image="")
+        else:
+            text = f"загружен, {len(raw) // 1024} КБ"
+            try:
+                with Image.open(io.BytesIO(raw)) as im:
+                    prev = im.convert("RGB")
+                prev.thumbnail((144, 115), RESAMPLE)
+                prev = Image.blend(prev, Image.new("RGB", prev.size, (0, 0, 0)), POLL_BG_DIM)
+                self.bg_photo = ImageTk.PhotoImage(prev)
+                self.bg_thumb.config(image=self.bg_photo)
+            except Exception:
+                text = "файл фона не читается"
+                self.bg_thumb.config(image="")
+            self.bg_var.set(text)
+        if mark:
+            self.dirty = True
+            self.update_title()
+
+    def pick_background(self):
+        path = filedialog.askopenfilename(
+            title="Фон итоговой картинки",
+            filetypes=[("Изображения", "*.png *.jpg *.jpeg *.webp *.bmp"), ("Все файлы", "*.*")])
+        if not path:
+            return
+        try:
+            with Image.open(path) as im:
+                im.load()
+                size = im.size
+                data = prepare_background(im)
+        except (OSError, ValueError) as e:              # не картинка, повреждена или не сжалась
+            messagebox.showerror("Фон", f"Не удалось загрузить картинку:\n{e}")
+            return
+        self.set_background(base64.b64encode(data).decode("ascii"))
+        notes = []
+        if size[0] < POLL_BG_W // 2 or size[1] < POLL_BG_H // 2:
+            notes.append(f"исходник {size[0]}x{size[1]} меньше {POLL_BG_W // 2}x{POLL_BG_H // 2}: "
+                         "фон будет размытым")
+        if abs(size[0] / size[1] - POLL_BG_W / POLL_BG_H) > 0.05:
+            notes.append("пропорции не 5:4: края обрезаны по центру")
+        self.msg("Фон загружен" + (" (" + "; ".join(notes) + ")" if notes else "") + ".")
+
+    def clear_background(self):
+        self.set_background("")
+        self.msg("Фон убран: будет стандартный.")
 
     # ==================== Проверка ====================
 
@@ -252,6 +344,7 @@ class PollEditor:
         if err is None:
             lines += ["", f"Имя для консоли: {s.script or '—'}",
                       f"Анонимный: {'да' if s.anonymous else 'нет (в итогах будет список «кто за кого»)'}",
+                      f"Фон: {'свой' if s.background else 'стандартный'}",
                       f"Участников-людей: {len(s.users)}, ролей: {len(s.roles)}"]
             warns = []
             if s.roles:

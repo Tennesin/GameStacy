@@ -58,6 +58,9 @@ MIGRATIONS = [
     ) WITHOUT ROWID;
     CREATE INDEX ix_poll_status ON polls (status);
     """,
+    """
+    ALTER TABLE polls ADD COLUMN background TEXT;   -- копия фона сценария (base64 JPEG); NULL - стандартный фон
+    """,
 ]
 
 _POLL_FIELDS = {"message_id", "page", "status", "result"}
@@ -115,9 +118,9 @@ class Storage:
         with self.con:
             cur = self.con.execute(
                 "INSERT INTO polls (guild_id, channel_id, script_name, title, body, anonymous, status, "
-                "ends_utc, created_utc, updated_utc) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)",
+                "ends_utc, background, created_utc, updated_utc) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?)",
                 (guild_id, channel_id, script.script, script.title, script.text, int(script.anonymous),
-                 ends_s, now, now))
+                 ends_s, script.background or None, now, now))
             poll_id = cur.lastrowid
             self.con.executemany(
                 "INSERT OR IGNORE INTO candidates (poll_id, uid, name, username, avatar_url) "

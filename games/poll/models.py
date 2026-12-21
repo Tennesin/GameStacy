@@ -1,11 +1,13 @@
 """Формат сценария опроса: чтение и запись JSON, разбор списка участников, проверка.
 Про Discord и БД ничего не знает. Этим модулем пользуются и редактор на ПК, и сервер."""
+import base64
+import binascii
 import json
 import re
 from dataclasses import dataclass, field
 
 from .rules import (
-    POLL_MAX_CANDIDATES, POLL_RESERVED_NAMES, POLL_ROLE_PREFIXES,
+    POLL_BG_MAX_BYTES, POLL_MAX_CANDIDATES, POLL_RESERVED_NAMES, POLL_ROLE_PREFIXES,
     POLL_SCRIPT_NAME_MAX, POLL_TEXT_MAX, POLL_TITLE_MAX,
 )
 
@@ -44,6 +46,15 @@ def _to_bool(value) -> bool:
         return value.strip().lower() in ("yes", "y", "true", "1", "да")
     return bool(value)
 
+def decode_background(text):
+    """base64 фона -> байты картинки. Пусто или повреждено - None."""
+    if not text:
+        return None
+    try:
+        return base64.b64decode(str(text), validate=True)
+    except (binascii.Error, ValueError):
+        return None
+
 @dataclass
 class PollScript:
     script: str = ""                                   # имя сценария для консоли
@@ -52,6 +63,7 @@ class PollScript:
     anonymous: bool = True
     users: list = field(default_factory=list)          # ID участников-людей
     roles: list = field(default_factory=list)          # ID ролей (раскрываются при запуске)
+    background: str = ""                               # необязательный фон итоговой картинки: JPEG в base64
 
     def participants_text(self) -> str:
         """Список участников одной строкой (для поля в редакторе)."""
@@ -75,6 +87,12 @@ class PollScript:
             errors.append("У опроса нет текста.")
         elif len(text) > POLL_TEXT_MAX:
             errors.append(f"Текст длиннее {POLL_TEXT_MAX} символов.")
+        if self.background:
+            raw = decode_background(self.background)
+            if raw is None:
+                errors.append("Фон повреждён: загрузите картинку заново.")
+            elif len(raw) > POLL_BG_MAX_BYTES:
+                errors.append(f"Фон тяжелее {POLL_BG_MAX_BYTES // 1000} КБ: загрузите картинку заново.")
         return errors
 
     def validate_participants(self) -> list:
@@ -93,8 +111,11 @@ class PollScript:
         return self.validate_fields() + self.validate_participants()
 
     def to_dict(self) -> dict:
-        return {"format": FORMAT_VERSION, "script": self.script, "title": self.title, "text": self.text,
+        data = {"format": FORMAT_VERSION, "script": self.script, "title": self.title, "text": self.text,
                 "anonymous": bool(self.anonymous), "users": list(self.users), "roles": list(self.roles)}
+        if self.background:                            # без фона поле не пишется: старые файлы и новые совпадают
+            data["background"] = self.background
+        return data
 
     def to_json(self) -> str:
         return json.dumps(self.to_dict(), ensure_ascii=False, indent=1)
@@ -117,7 +138,8 @@ class PollScript:
                 raise PollFormatError(f"В поле {key} есть значение, которое не является ID.")
         return cls(script=str(data.get("script") or "").strip(), title=str(data.get("title") or "").strip(),
                    text=str(data.get("text") or "").strip(), anonymous=_to_bool(data.get("anonymous", True)),
-                   users=ids["users"], roles=ids["roles"])
+                   users=ids["users"], roles=ids["roles"],
+                   background=str(data.get("background") or "").strip())
 
     @classmethod
     def from_json(cls, text: str) -> "PollScript":

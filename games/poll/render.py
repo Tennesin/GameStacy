@@ -7,9 +7,9 @@ import re
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Optional
-
 from PIL import Image, ImageDraw, ImageOps
 
+from .rules import POLL_BG_DIM
 from core.imaging import font as _font, render_in_thread
 
 RESAMPLE = getattr(Image, "Resampling", Image).LANCZOS
@@ -33,6 +33,7 @@ GOLD = (255, 214, 64)
 WHITE = (255, 255, 255)
 MUTED = (160, 166, 180)
 PLACEHOLDER = (88, 101, 242)              # фон кружка, если аватарки нет
+BG_MAX_PIXELS = 20_000_000                # фон больше этого по площади не читаем (защита от «бомб»)
 
 # Кастомные эмодзи Discord и всё, что шрифт не умеет рисовать (эмодзи, значки, селекторы вариаций)
 _EMOJI = re.compile(
@@ -151,16 +152,26 @@ def _avatar_tile(tok: WinnerToken, name: str, dia: int):
     ImageDraw.Draw(face).ellipse((0, 0, d - 1, d - 1), outline=GOLD + (255,), width=_s(RING))
     return face
 
-def _background(w: int, h: int):
+def _background(w: int, h: int, custom: Optional[bytes] = None):
+    """Фон картинки: своя картинка (по центру, с затемнением) либо стандартный градиент.
+    Не читается или слишком велика - градиент."""
+    if custom:
+        try:
+            with Image.open(io.BytesIO(custom)) as im:
+                if im.width * im.height > BG_MAX_PIXELS:
+                    raise ValueError("слишком большая картинка")
+                photo = ImageOps.fit(im.convert("RGB"), (w, h), RESAMPLE)
+            return Image.blend(photo, Image.new("RGB", (w, h), (0, 0, 0)), POLL_BG_DIM)
+        except Exception:
+            pass
     grad = Image.linear_gradient("L").resize((w, h))                  # сверху чёрный, снизу белый
     return Image.composite(Image.new("RGB", (w, h), BG_BOTTOM), Image.new("RGB", (w, h), BG_TOP), grad)
 
 # ---------- Сборка картинки ----------
 
-def render_result(title: str, winners: list, stats: str, extra: int = 0) -> bytes:
-    """PNG-итог опроса. winners - WinnerToken (по алфавиту); extra - сколько победителей при ничьей
-    не поместилось на картинку. stats - готовая строка («5 голосов · 50%»). Слова «Победитель»
-    и общее число голосов на картинке не пишутся: они есть в текстовых итогах."""
+def render_result(title: str, winners: list, stats: str, extra: int = 0,
+                  background: Optional[bytes] = None) -> bytes:
+    """PNG-итог опроса."""
     if not winners:
         raise ValueError("Нет победителей для картинки.")
     cap = max(AVATAR_DIA)
@@ -193,7 +204,7 @@ def render_result(title: str, winners: list, stats: str, extra: int = 0) -> byte
               + len(title_lines) * _lh(title_size) + 20 + _lh(STATS_SIZE)
               + (_lh(MORE_SIZE) if extra else 0) + PAD)
 
-    img = _background(_s(W), _s(height))
+    img = _background(_s(W), _s(height), background)
     d = ImageDraw.Draw(img)
     d.rounded_rectangle((_s(10), _s(10), _s(W - 10), _s(height - 10)), radius=_s(26), outline=FRAME, width=_s(3))
 
@@ -227,6 +238,7 @@ def render_result(title: str, winners: list, stats: str, extra: int = 0) -> byte
     img.resize((W, height), RESAMPLE).save(buf, "PNG", compress_level=3)
     return buf.getvalue()
 
-async def render_result_async(title: str, winners: list, stats: str, extra: int = 0) -> bytes:
+async def render_result_async(title: str, winners: list, stats: str, extra: int = 0,
+                              background: Optional[bytes] = None) -> bytes:
     """Рисует в отдельном потоке (по одной картинке за раз на весь бот)."""
-    return await render_in_thread(render_result, title, list(winners), stats, extra)
+    return await render_in_thread(render_result, title, list(winners), stats, extra, background)
