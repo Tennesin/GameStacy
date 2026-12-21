@@ -16,7 +16,7 @@ HOW_TO = ("Нажмите «Голосовать»: окно выбора вид
 
 def board_text(g, items: list, page: int, pages: int, voted: int, ends_ts: int) -> str:
     """Публичное сообщение опроса. g - строка БД; items - кандидаты текущей страницы."""
-    lines = [f"🗳 **{g['title']}** · опрос #{g['poll_id']}", "", g["body"], ""]
+    lines = [f"## 🗳 {g['title']}", g["body"], ""]
     status = g["status"]
     if status == "open":
         lines.append("👥 **Кандидаты**" + (f" · страница {page + 1} из {pages}" if pages > 1 else ""))
@@ -60,7 +60,7 @@ def result_texts(poll_id: int, title: str, anonymous: bool, names: dict, counts:
     names: {ID кандидата: ник}; counts: {ID: голосов}; ballots: [(ID голосующего, его ник, ID выбранного)].
     Анонимный опрос: только победитель(и), число голосов и процент. Открытый: ещё и «кто за кого»."""
     s = summary(counts)
-    lines = [f"🏁 **{title}** · опрос #{poll_id} завершён"]
+    lines = [f"## 🏁 {title}", "Опрос завершён."]
     if not s["winners"]:
         lines.append("😴 Никто не проголосовал: победителя нет.")
     else:
