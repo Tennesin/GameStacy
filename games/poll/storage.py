@@ -94,7 +94,7 @@ class Storage:
         return self.con.execute("SELECT * FROM scripts WHERE name=?", (str(name).strip(),)).fetchone()
 
     def list_scripts(self) -> list:
-        return self.con.execute("SELECT script_id, name FROM scripts ORDER BY name").fetchall()
+        return self.con.execute("SELECT script_id, name, json FROM scripts ORDER BY name").fetchall()
 
     def delete_script(self, name: str) -> bool:
         """Идущие опросы не страдают: всё нужное скопировано в сам опрос."""
