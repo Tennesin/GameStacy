@@ -174,8 +174,9 @@ class PollController:
             if g is None or g["status"] != "open":
                 await interaction.followup.send(CLOSED_TEXT, ephemeral=True)
                 return
-            pages = page_slice(self.db.candidates(poll_id), 0)[2]
-            self.db.set_page(poll_id, max(0, min(pages - 1, g["page"] + step)))
+            # сохранённая страница могла выйти за границы (например, изменился размер страницы)
+            _items, page, pages = page_slice(self.db.candidates(poll_id), g["page"])
+            self.db.set_page(poll_id, max(0, min(pages - 1, page + step)))
         await self._publish(poll_id)
 
     async def open_vote(self, interaction: discord.Interaction, poll_id: int):
@@ -204,6 +205,14 @@ class PollController:
         if verdict == "ok":
             self._request_refresh(poll_id)                              # до ответа: устаревшее нажатие не оставит табло без правки
         await interaction.response.edit_message(content=vote_answer(verdict, target.name), view=None)
+
+    async def remove_vote(self, poll_id: int, voter_id: int) -> str:
+        """Снятие голоса из консоли. Возвращает вердикт Storage.unvote(); при 'ok' обновляет табло."""
+        async with self.locks[poll_id]:
+            verdict = self.db.unvote(poll_id, voter_id)
+        if verdict == "ok":
+            await self._publish(poll_id)
+        return verdict
 
     # ==================== Закрытие и итоги ====================
 

@@ -19,7 +19,9 @@ POLL_USAGE = ("Использование:\n"
               "  -poll ИМЯ_СЦЕНАРИЯ ID_канала СРОК   запустить опрос\n"
               f"      СРОК: {DURATION_HELP}\n"
               "  -poll list                          идущие опросы\n"
-              "  -poll stop ID_опроса                остановить опрос досрочно и объявить итоги")
+              "  -poll stop ID_опроса                остановить опрос досрочно и объявить итоги\n"
+              "  -poll ID_опроса remove ID_пользователя\n"
+              "                                      снять голос человека (только открытый опрос)")
 
 def _fmt(dt) -> str:
     return dt.astimezone(TZ).strftime("%d.%m.%Y %H:%M")
@@ -160,6 +162,48 @@ async def _poll_stop(bot, ctrl, args: list):
     else:
         print(f"⚠ Опрос #{pid} уже был закрыт.", flush=True)
 
+async def _poll_remove(bot, ctrl, args: list):
+    """args: [ID_опроса, "remove", ID_пользователя]."""
+    if len(args) != 3 or not (args[0].isdigit() and args[2].isdigit()):
+        print(POLL_USAGE, flush=True)
+        return
+    pid, uid = int(args[0]), int(args[2])
+    g = ctrl.db.get(pid)
+    if g is None:
+        print(f"⚠ Опроса #{pid} нет. Список идущих: -poll list", flush=True)
+        return
+    if g["status"] != "open":
+        print(f"⚠ Опрос #{pid} уже закрыт: снять голос нельзя.", flush=True)
+        return
+    if g["anonymous"]:
+        print(f"⚠ Опрос #{pid} анонимный: за кого отдан голос, не хранится, поэтому снять его нельзя.",
+              flush=True)
+        return
+    row = ctrl.db.ballot(pid, uid)
+    if row is None:
+        print(f"⚠ Пользователь {uid} в опросе #{pid} не голосовал.", flush=True)
+        return
+    ask = getattr(bot, "console_ask", None)
+    if ask is None:
+        print("⚠ Консоль не умеет задавать вопросы: обновите core/console.py.", flush=True)
+        return
+
+    names = {c.uid: c.name for c in ctrl.db.candidates(pid)}
+    target = names.get(row["target_id"], row["target_id"])
+    print(f"Опрос #{pid} «{g['title']}»: {row['name']} ({uid}) проголосовал за «{target}».", flush=True)
+    answer = await ask("Снять этот голос? (yes/no): ")
+    if answer.lower() != "yes":
+        print("Отменено: голос остался.", flush=True)
+        return
+
+    verdict = await ctrl.remove_vote(pid, uid)
+    if verdict == "ok":
+        print(f"✔ Голос снят. Пользователь может проголосовать заново.", flush=True)
+    elif verdict == "closed":
+        print(f"⚠ Пока ждали ответ, опрос #{pid} закрылся: голос не снят.", flush=True)
+    else:
+        print("⚠ Голос не снят: он уже удалён или опрос изменился.", flush=True)
+
 async def _poll_launch(bot, ctrl, args: list):
     if len(args) < 3 or not args[1].isdigit():
         print(POLL_USAGE, flush=True)
@@ -249,6 +293,8 @@ def console_poll(ctrl):
             _poll_list(ctrl)
         elif sub == "stop":
             await _poll_stop(bot, ctrl, args)
+        elif len(args) >= 2 and args[1].lower() == "remove":
+            await _poll_remove(bot, ctrl, args)
         else:
             await _poll_launch(bot, ctrl, args)
     return handler
