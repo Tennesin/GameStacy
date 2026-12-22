@@ -1,9 +1,4 @@
-"""Собственная БД игры: data/games/poll.db. Состояние пишется после каждого действия.
-Миграции только ДОБАВЛЯТЬ новым элементом списка, старые не менять.
-
-Анонимность держится здесь, а не в вызывающем коде: у анонимного опроса в таблице voters нет ни выбора
-человека (target_id), ни его ника (name), только факт «такой-то проголосовал»; общий счётчик лежит у
-кандидата. Таблица voters хранится без rowid: по порядку строк порядок голосования не восстановить."""
+"""Собственная БД игры: data/games/poll.db."""
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
@@ -64,6 +59,9 @@ MIGRATIONS = [
     """
     ALTER TABLE polls ADD COLUMN emoji TEXT;        -- копия значка сценария; NULL - стандартный
     """,
+    """
+    ALTER TABLE polls ADD COLUMN revocable INTEGER NOT NULL DEFAULT 0;   -- 1: анонимный опрос, голос можно снять
+    """,
 ]
 
 _POLL_FIELDS = {"message_id", "page", "status", "result"}
@@ -120,11 +118,11 @@ class Storage:
         ends_s = ends.astimezone(UTC).replace(microsecond=0).isoformat()
         with self.con:
             cur = self.con.execute(
-                "INSERT INTO polls (guild_id, channel_id, script_name, title, body, anonymous, status, "
+                "INSERT INTO polls (guild_id, channel_id, script_name, title, body, anonymous, revocable, status, "
                 "ends_utc, background, emoji, created_utc, updated_utc) "
-                "VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?)",
+                "VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?)",
                 (guild_id, channel_id, script.script, script.title, script.text, int(script.anonymous),
-                 ends_s, script.background or None, script.emoji or None, now, now))
+                 int(script.anonymous), ends_s, script.background or None, script.emoji or None, now, now))
             poll_id = cur.lastrowid
             self.con.executemany(
                 "INSERT OR IGNORE INTO candidates (poll_id, uid, name, username, avatar_url) "
@@ -151,13 +149,20 @@ class Storage:
     def set_page(self, poll_id: int, page: int):
         self._set(poll_id, page=max(0, int(page)))
 
+    def _forget_choices(self, poll_id: int):
+        """Стирает связь «кто за кого» у анонимного опроса. Вызывать внутри транзакции."""
+        self.con.execute(
+            "UPDATE voters SET target_id=NULL WHERE poll_id=? "
+            "AND poll_id IN (SELECT poll_id FROM polls WHERE anonymous=1)", (poll_id,))
+
     def finish(self, poll_id: int, result: str = "done") -> bool:
-        """Закрывает ИДУЩИЙ опрос (время вышло или остановлен командой). False - он уже закрыт:
-        так таймер и команда -poll stop не закроют один опрос дважды."""
+        """Закрывает ИДУЩИЙ опрос (время вышло или остановлен командой)."""
         with self.con:
             cur = self.con.execute(
                 "UPDATE polls SET status='closed', result=?, updated_utc=? WHERE poll_id=? AND status='open'",
                 (result, self._now(), poll_id))
+            if cur.rowcount > 0:
+                self._forget_choices(poll_id)
         return cur.rowcount > 0
 
     def abort(self, poll_id: int, reason: str) -> bool:
@@ -166,6 +171,8 @@ class Storage:
             cur = self.con.execute(
                 "UPDATE polls SET status='aborted', result=?, updated_utc=? WHERE poll_id=? AND status='open'",
                 (reason, self._now(), poll_id))
+            if cur.rowcount > 0:
+                self._forget_choices(poll_id)
         return cur.rowcount > 0
 
     # ---------- Кандидаты и голоса ----------
@@ -192,18 +199,20 @@ class Storage:
         """Записывает голос одной транзакцией (отметка голосующего и счётчик вместе)."""
         with self.con:
             poll = self.con.execute(
-                "SELECT status, anonymous, ends_utc FROM polls WHERE poll_id=?", (poll_id,)).fetchone()
+                "SELECT status, anonymous, revocable, ends_utc FROM polls WHERE poll_id=?", (poll_id,)).fetchone()
             if poll is None:
                 return "unknown"
             if poll["status"] != "open" or datetime.fromisoformat(poll["ends_utc"]) <= self.clock.now():
-                return "closed"                      # срок вышел, а таймер ещё не закрыл опрос (например, после перезапуска)
+                return "closed"                      # срок вышел, а таймер ещё не закрыл опрос
             ids = {r[0] for r in self.con.execute("SELECT uid FROM candidates WHERE poll_id=?", (poll_id,))}
             verdict = check_vote(voter_id, target_id, ids, self.has_voted(poll_id, voter_id))
             if verdict != "ok":
                 return verdict
-            keep = not poll["anonymous"]
+            keep_name = not poll["anonymous"]
+            keep_target = keep_name or poll["revocable"]
             self.con.execute("INSERT INTO voters (poll_id, voter_id, name, target_id) VALUES (?, ?, ?, ?)",
-                             (poll_id, voter_id, voter_name if keep else None, target_id if keep else None))
+                             (poll_id, voter_id, voter_name if keep_name else None,
+                              target_id if keep_target else None))
             self.con.execute("UPDATE candidates SET votes = votes + 1 WHERE poll_id=? AND uid=?",
                              (poll_id, target_id))
         return "ok"
@@ -219,16 +228,16 @@ class Storage:
         'ok' / 'unknown' (нет опроса) / 'closed' / 'anonymous' (не известно, за кого голос) / 'not_voted'."""
         with self.con:
             poll = self.con.execute(
-                "SELECT status, anonymous, ends_utc FROM polls WHERE poll_id=?", (poll_id,)).fetchone()
+                "SELECT status, ends_utc FROM polls WHERE poll_id=?", (poll_id,)).fetchone()
             if poll is None:
                 return "unknown"
             if poll["status"] != "open" or datetime.fromisoformat(poll["ends_utc"]) <= self.clock.now():
                 return "closed"
-            if poll["anonymous"]:
-                return "anonymous"
             row = self.ballot(poll_id, voter_id)
             if row is None:
                 return "not_voted"
+            if row["target_id"] is None:
+                return "anonymous"
             self.con.execute("DELETE FROM voters WHERE poll_id=? AND voter_id=?", (poll_id, voter_id))
             self.con.execute("UPDATE candidates SET votes = votes - 1 WHERE poll_id=? AND uid=? AND votes > 0",
                              (poll_id, row["target_id"]))
@@ -237,8 +246,8 @@ class Storage:
     def ballots(self, poll_id: int) -> list:
         """Кто за кого: [(ID голосующего, его ник, ID выбранного)] по алфавиту. У анонимного опроса пусто."""
         rows = self.con.execute(
-            "SELECT voter_id, name, target_id FROM voters WHERE poll_id=? AND target_id IS NOT NULL",
-            (poll_id,)).fetchall()
+            "SELECT voter_id, name, target_id FROM voters WHERE poll_id=? AND target_id IS NOT NULL "
+            "AND poll_id IN (SELECT poll_id FROM polls WHERE anonymous=0)", (poll_id,)).fetchall()
         rows.sort(key=lambda r: ((r["name"] or "").casefold(), r["voter_id"]))
         return [(r["voter_id"], r["name"] or "", r["target_id"]) for r in rows]
 
