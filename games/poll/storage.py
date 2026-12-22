@@ -223,9 +223,8 @@ class Storage:
         return self.con.execute("SELECT name, target_id FROM voters WHERE poll_id=? AND voter_id=?",
                                 (poll_id, voter_id)).fetchone()
 
-    def unvote(self, poll_id: int, voter_id: int) -> str:
-        """Снимает голос одной транзакцией (отметка голосующего и счётчик вместе).
-        'ok' / 'unknown' (нет опроса) / 'closed' / 'anonymous' (не известно, за кого голос) / 'not_voted'."""
+    def unvote(self, poll_id: int, voter_id: int, said_target: Optional[int] = None) -> str:
+        """Снимает голос одной транзакцией."""
         with self.con:
             poll = self.con.execute(
                 "SELECT status, ends_utc FROM polls WHERE poll_id=?", (poll_id,)).fetchone()
@@ -236,11 +235,15 @@ class Storage:
             row = self.ballot(poll_id, voter_id)
             if row is None:
                 return "not_voted"
-            if row["target_id"] is None:
+            target = row["target_id"] if row["target_id"] is not None else said_target
+            if target is None:
                 return "anonymous"
+            cur = self.con.execute(
+                "UPDATE candidates SET votes = votes - 1 WHERE poll_id=? AND uid=? AND votes > 0",
+                (poll_id, target))
+            if cur.rowcount != 1:
+                return "no_votes"
             self.con.execute("DELETE FROM voters WHERE poll_id=? AND voter_id=?", (poll_id, voter_id))
-            self.con.execute("UPDATE candidates SET votes = votes - 1 WHERE poll_id=? AND uid=? AND votes > 0",
-                             (poll_id, row["target_id"]))
         return "ok"
 
     def ballots(self, poll_id: int) -> list:

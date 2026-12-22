@@ -206,10 +206,10 @@ class PollController:
             self._request_refresh(poll_id)                              # до ответа: устаревшее нажатие не оставит табло без правки
         await interaction.response.edit_message(content=vote_answer(verdict, target.name), view=None)
 
-    async def remove_vote(self, poll_id: int, voter_id: int) -> str:
+    async def remove_vote(self, poll_id: int, voter_id: int, said_target: Optional[int] = None) -> str:
         """Снятие голоса из консоли. Возвращает вердикт Storage.unvote(); при 'ok' обновляет табло."""
         async with self.locks[poll_id]:
-            verdict = self.db.unvote(poll_id, voter_id)
+            verdict = self.db.unvote(poll_id, voter_id, said_target)
         if verdict == "ok":
             await self._publish(poll_id)
         return verdict

@@ -175,9 +175,6 @@ async def _poll_remove(bot, ctrl, args: list):
     if g["status"] != "open":
         print(f"⚠ Опрос #{pid} уже закрыт: снять голос нельзя.", flush=True)
         return
-    if g["anonymous"] and not g["revocable"]:
-        print(f"⚠ Опрос #{pid} запущен по старым правилам: за кого отдан голос, не хранится.", flush=True)
-        return
     row = ctrl.db.ballot(pid, uid)
     if row is None:
         print(f"⚠ Пользователь {uid} в опросе #{pid} не голосовал.", flush=True)
@@ -187,25 +184,38 @@ async def _poll_remove(bot, ctrl, args: list):
         print("⚠ Консоль не умеет задавать вопросы: обновите core/console.py.", flush=True)
         return
 
-    if g["anonymous"]:
-        print(f"Опрос #{pid} «{g['title']}»: пользователь {uid} голосовал. "
-              "Опрос анонимный, его выбор не показывается.", flush=True)
+    print(f"Опрос #{pid} «{g['title']}»: пользователь {uid} голосовал.", flush=True)
+    said_target = None
+    if row["target_id"] is None:                       # выбор не записан: спрашиваем
+        counts = ctrl.db.counts(pid)
+        options = [c for c in ctrl.db.candidates(pid) if counts[c.uid] > 0 and c.uid != uid]
+        if not options:
+            print("⚠ Нет кандидатов, у которых можно снять этот голос.", flush=True)
+            return
+        for n, c in enumerate(options, start=1):
+            print(f"  {n:>3}. {c.name} (@{c.username})", flush=True)
+        answer = await ask("За кого он голосовал? Номер из списка (пусто - отмена): ")
+        if not (answer.isdecimal() and 1 <= int(answer) <= len(options)):
+            print("Отменено: голос остался.", flush=True)
+            return
+        chosen = options[int(answer) - 1]
+        said_target = chosen.uid
+        question = f"Снять один голос у «{chosen.name}» и разрешить голосовать заново? (yes/no): "
     else:
-        names = {c.uid: c.name for c in ctrl.db.candidates(pid)}
-        target = names.get(row["target_id"], row["target_id"])
-        print(f"Опрос #{pid} «{g['title']}»: {row['name']} ({uid}) проголосовал за «{target}».", flush=True)
-    answer = await ask("Снять этот голос? (yes/no): ")
+        question = "Снять этот голос и разрешить голосовать заново? (yes/no): "
+
+    answer = await ask(question)
     if answer.lower() != "yes":
         print("Отменено: голос остался.", flush=True)
         return
 
-    verdict = await ctrl.remove_vote(pid, uid)
+    verdict = await ctrl.remove_vote(pid, uid, said_target)
     if verdict == "ok":
         print("✔ Голос снят. Пользователь может проголосовать заново.", flush=True)
     elif verdict == "closed":
         print(f"⚠ Пока ждали ответ, опрос #{pid} закрылся: голос не снят.", flush=True)
     else:
-        print("⚠ Голос не снят: он уже удалён или опрос изменился.", flush=True)
+        print("⚠ Голос не снят: опрос изменился, пока ждали ответ.", flush=True)
 
 async def _poll_launch(bot, ctrl, args: list):
     if len(args) < 3 or not args[1].isdigit():
