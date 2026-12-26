@@ -1,11 +1,13 @@
 """Чистая логика опроса: срок, кандидаты, листание, проверка голоса, подсчёт, победители.
 Про Discord и БД ничего не знает."""
+import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Optional
 
 from .rules import (
-    POLL_DATE_FMT, POLL_DURATIONS, POLL_MAX_DAYS, POLL_MIN_SECONDS, POLL_PAGE_SIZE,
+    POLL_DATE_FMT, POLL_DURATIONS, POLL_EXTEND_MAX_SECONDS, POLL_MAX_DAYS, POLL_MIN_SECONDS,
+    POLL_PAGE_SIZE, POLL_SHORTEN_MIN_LEFT_SECONDS,
 )
 
 UTC = timezone.utc
@@ -41,6 +43,40 @@ def parse_duration(text: str, now: datetime, tz: tzinfo) -> tuple:
         return None, "Дата окончания должна быть минимум на минуту позже текущего момента."
     if end > now_utc + timedelta(days=POLL_MAX_DAYS):
         return None, f"Дата окончания слишком далеко: не позже, чем через {POLL_MAX_DAYS} сут."
+    return end, None
+
+CHANGE_HELP = ("+3d или +12h (продлить), -2d или -6h (сократить) либо точная новая дата "
+               "дд.мм.гггг чч:мм (по Ташкенту)")
+_SHIFT_RE = re.compile(r"^([+-])(\d{1,4})([hd])$")
+
+def parse_new_end(text: str, current: datetime, now: datetime, tz: tzinfo) -> tuple:
+    """Новый срок идущего опроса -> (момент окончания в UTC, текст ошибки или None).
+    current - нынешний срок окончания, now - текущее время (оба aware)."""
+    raw = " ".join(str(text or "").split())
+    current, now = current.astimezone(UTC), now.astimezone(UTC)
+    if current <= now:
+        return None, "Срок опроса уже вышел: изменить его нельзя."
+
+    bad = f"Не понял срок «{raw}». Допустимо: {CHANGE_HELP}."
+    match = _SHIFT_RE.match(raw.lower())
+    if match:
+        sign, amount, unit = match.groups()
+        delta = timedelta(hours=int(amount)) if unit == "h" else timedelta(days=int(amount))
+        end = current + delta if sign == "+" else current - delta
+    else:
+        try:
+            end = datetime.strptime(raw, POLL_DATE_FMT).replace(tzinfo=tz).astimezone(UTC)
+        except ValueError:
+            return None, bad
+
+    if end == current:
+        return None, "Новый срок совпадает с текущим: менять нечего."
+    if end < current and end < now + timedelta(seconds=POLL_SHORTEN_MIN_LEFT_SECONDS):
+        hours = POLL_SHORTEN_MIN_LEFT_SECONDS // 3600
+        return None, f"Нельзя сократить: до конца опроса должно оставаться не меньше {hours} ч."
+    if end > current + timedelta(seconds=POLL_EXTEND_MAX_SECONDS):
+        days = POLL_EXTEND_MAX_SECONDS // 86400
+        return None, f"Нельзя продлить больше чем на {days} сут. от текущего срока."
     return end, None
 
 # ---------- Участники ----------

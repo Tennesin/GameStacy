@@ -7,13 +7,13 @@ from typing import Optional
 
 import discord
 
-from config import DEV_ID
+from config import DEV_ID, TZ
 from core.avatars import load_avatars
 from core.bump import should_bump
 from core.errors import TECH_ERROR_TEXT, report_error
 from core.locks import LockMap
 from .console import console_poll, console_pollscript
-from .logic import page_slice, selectable, summary
+from .logic import page_slice, parse_new_end, selectable, summary
 from .render import WinnerToken, render_result_async
 from .rules import POLL_IMAGE_MAX_WINNERS, POLL_REFRESH_SECONDS, POLL_TIMER_CHUNK_SECONDS
 from .storage import Storage
@@ -213,6 +213,22 @@ class PollController:
         if verdict == "ok":
             await self._publish(poll_id)
         return verdict
+
+    async def change_end(self, poll_id: int, text: str) -> tuple:
+        """Смена срока из консоли -> (новый срок, None) или (None, текст ошибки).
+        Срок проверяется заново: пока ждали подтверждения, время ушло вперёд."""
+        async with self.locks[poll_id]:
+            g = self.db.get(poll_id)
+            if g is None or g["status"] != "open":
+                return None, "Опрос уже закрыт: изменить срок нельзя."
+            end, err = parse_new_end(text, Storage.ends_of(g), self.bot.clock.now(), TZ)
+            if err:
+                return None, err
+            if not self.db.set_ends(poll_id, end):
+                return None, "Опрос уже закрыт: изменить срок нельзя."
+            self._schedule_expiry(poll_id)          # старый таймер отменяется, новый берёт срок из БД
+        await self._publish(poll_id)                # на табло сразу появляется новая дата
+        return end, None
 
     # ==================== Закрытие и итоги ====================
 

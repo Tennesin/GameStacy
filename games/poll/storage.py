@@ -149,6 +149,15 @@ class Storage:
     def set_page(self, poll_id: int, page: int):
         self._set(poll_id, page=max(0, int(page)))
 
+    def set_ends(self, poll_id: int, ends: datetime) -> bool:
+        """Меняет срок ИДУЩЕГО опроса. False - опрос уже не идёт."""
+        ends_s = ends.astimezone(UTC).replace(microsecond=0).isoformat()
+        with self.con:
+            cur = self.con.execute(
+                "UPDATE polls SET ends_utc=?, updated_utc=? WHERE poll_id=? AND status='open'",
+                (ends_s, self._now(), poll_id))
+        return cur.rowcount > 0
+
     def _forget_choices(self, poll_id: int):
         """Стирает связь «кто за кого» у анонимного опроса. Вызывать внутри транзакции."""
         self.con.execute(

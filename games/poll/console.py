@@ -4,7 +4,9 @@ from pathlib import Path
 import discord
 
 from config import TZ
-from .logic import DURATION_HELP, Candidate, merge_participants, parse_duration
+from .logic import (
+    CHANGE_HELP, DURATION_HELP, Candidate, merge_participants, parse_duration, parse_new_end,
+)
 from .models import PollFormatError, PollScript
 from .rules import POLL_MAX_CANDIDATES
 from .storage import Storage
@@ -20,6 +22,8 @@ POLL_USAGE = ("Использование:\n"
               f"      СРОК: {DURATION_HELP}\n"
               "  -poll list                          идущие опросы\n"
               "  -poll stop ID_опроса                остановить опрос досрочно и объявить итоги\n"
+              "  -poll ID_опроса time СРОК           изменить срок окончания идущего опроса\n"
+              f"      СРОК: {CHANGE_HELP}\n"
               "  -poll ID_опроса remove ID_пользователя\n"
               "                                      снять голос человека (только открытый опрос)")
 
@@ -217,6 +221,44 @@ async def _poll_remove(bot, ctrl, args: list):
     else:
         print("⚠ Голос не снят: опрос изменился, пока ждали ответ.", flush=True)
 
+async def _poll_time(bot, ctrl, args: list):
+    """args: [ID_опроса, "time", СРОК...]."""
+    if len(args) < 3 or not args[0].isdigit():
+        print(POLL_USAGE, flush=True)
+        return
+    pid, text = int(args[0]), " ".join(args[2:])
+    g = ctrl.db.get(pid)
+    if g is None:
+        print(f"⚠ Опроса #{pid} нет. Список идущих: -poll list", flush=True)
+        return
+    if g["status"] != "open":
+        print(f"⚠ Опрос #{pid} уже закрыт: изменить срок нельзя.", flush=True)
+        return
+    current = Storage.ends_of(g)
+    end, err = parse_new_end(text, current, bot.clock.now(), TZ)
+    if err:
+        print(f"⚠ {err}", flush=True)
+        return
+    ask = getattr(bot, "console_ask", None)
+    if ask is None:
+        print("⚠ Консоль не умеет задавать вопросы: обновите core/console.py.", flush=True)
+        return
+
+    action = "Продлить" if end > current else "Сократить"
+    print(f"Опрос #{pid} «{g['title']}»", flush=True)
+    print(f"  Сейчас заканчивается: {_fmt(current)} (Ташкент)", flush=True)
+    print(f"  Будет заканчиваться:  {_fmt(end)} (Ташкент)", flush=True)
+    answer = await ask(f"{action} опрос? (yes/no): ")
+    if answer.lower() != "yes":
+        print("Отменено: срок не изменён.", flush=True)
+        return
+
+    end, err = await ctrl.change_end(pid, text)
+    if err:
+        print(f"⚠ {err}", flush=True)
+        return
+    print(f"✔ Срок опроса #{pid} изменён: окончание {_fmt(end)}.", flush=True)
+
 async def _poll_launch(bot, ctrl, args: list):
     if len(args) < 3 or not args[1].isdigit():
         print(POLL_USAGE, flush=True)
@@ -308,6 +350,8 @@ def console_poll(ctrl):
             await _poll_stop(bot, ctrl, args)
         elif len(args) >= 2 and args[1].lower() == "remove":
             await _poll_remove(bot, ctrl, args)
+        elif len(args) >= 2 and args[1].lower() == "time":
+            await _poll_time(bot, ctrl, args)
         else:
             await _poll_launch(bot, ctrl, args)
     return handler
