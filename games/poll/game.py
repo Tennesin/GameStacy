@@ -13,13 +13,13 @@ from core.bump import should_bump
 from core.errors import TECH_ERROR_TEXT, report_error
 from core.locks import LockMap
 from .console import console_poll, console_pollscript
-from .logic import page_slice, parse_new_end, selectable, summary
+from .logic import page_slice, parse_new_end, selectable, summary, voted_ranking
 from .render import WinnerToken, render_result_async
 from .rules import POLL_IMAGE_MAX_WINNERS, POLL_REFRESH_SECONDS, POLL_TIMER_CHUNK_SECONDS
 from .storage import Storage
 from .texts import (
     CLOSED_TEXT, NOBODY_TEXT, VOTED_TEXT, board_text, header_emoji,
-    result_texts, stats_line, vote_answer,
+    ranking_texts, result_texts, stats_line, vote_answer,
 )
 from .views import PollView, VoteView
 from .models import decode_background
@@ -206,10 +206,10 @@ class PollController:
             self._request_refresh(poll_id)                              # до ответа: устаревшее нажатие не оставит табло без правки
         await interaction.response.edit_message(content=vote_answer(verdict, target.name), view=None)
 
-    async def remove_vote(self, poll_id: int, voter_id: int, said_target: Optional[int] = None) -> str:
+    async def remove_vote(self, poll_id: int, voter_id: int) -> str:
         """Снятие голоса из консоли. Возвращает вердикт Storage.unvote(); при 'ok' обновляет табло."""
         async with self.locks[poll_id]:
-            verdict = self.db.unvote(poll_id, voter_id, said_target)
+            verdict = self.db.unvote(poll_id, voter_id)
         if verdict == "ok":
             await self._publish(poll_id)
         return verdict
@@ -285,6 +285,20 @@ class PollController:
         for i, text in enumerate(parts):
             if not await self._send_part(chan, text, png if i == 0 else None, poll_id):
                 return
+
+    async def post_ranking(self, poll_id: int) -> bool:
+        """Публикует в канале опроса полный список получивших голоса. Только для завершённого опроса."""
+        g = self.db.get(poll_id)
+        if g is None or g["status"] != "closed":
+            return False
+        ranking = voted_ranking(self.db.candidates(poll_id), self.db.counts(poll_id))
+        if not ranking:
+            return False
+        chan = self.bot.get_partial_messageable(g["channel_id"])
+        for text in ranking_texts(g["title"], ranking):
+            if not await self._send_part(chan, text, None, poll_id):
+                return False
+        return True
 
     # ==================== Ошибки и уборка ====================
 

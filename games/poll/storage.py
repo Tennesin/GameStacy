@@ -118,11 +118,11 @@ class Storage:
         ends_s = ends.astimezone(UTC).replace(microsecond=0).isoformat()
         with self.con:
             cur = self.con.execute(
-                "INSERT INTO polls (guild_id, channel_id, script_name, title, body, anonymous, revocable, status, "
+                "INSERT INTO polls (guild_id, channel_id, script_name, title, body, anonymous, status, "
                 "ends_utc, background, emoji, created_utc, updated_utc) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?)",
+                "VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?)",
                 (guild_id, channel_id, script.script, script.title, script.text, int(script.anonymous),
-                 int(script.anonymous), ends_s, script.background or None, script.emoji or None, now, now))
+                 ends_s, script.background or None, script.emoji or None, now, now))
             poll_id = cur.lastrowid
             self.con.executemany(
                 "INSERT OR IGNORE INTO candidates (poll_id, uid, name, username, avatar_url) "
@@ -137,6 +137,10 @@ class Storage:
         """Идущие опросы с сообщением: их кнопки и таймеры нужно восстановить после перезапуска."""
         return self.con.execute(
             "SELECT * FROM polls WHERE message_id IS NOT NULL AND status='open' ORDER BY poll_id").fetchall()
+
+    def closed(self) -> list:
+        """Завершённые опросы (хранятся 30 дней, потом их удаляет purge)."""
+        return self.con.execute("SELECT * FROM polls WHERE status='closed' ORDER BY poll_id").fetchall()
 
     @staticmethod
     def ends_of(row) -> datetime:
@@ -205,10 +209,11 @@ class Storage:
         return self.con.execute("SELECT COUNT(*) FROM voters WHERE poll_id=?", (poll_id,)).fetchone()[0]
 
     def vote(self, poll_id: int, voter_id: int, voter_name: str, target_id: int) -> str:
-        """Записывает голос одной транзакцией (отметка голосующего и счётчик вместе)."""
+        """Записывает голос одной транзакцией (отметка голосующего и счётчик вместе).
+        Выбор хранится, пока опрос идёт (чтобы голос можно было снять); у анонимного стирается при закрытии."""
         with self.con:
             poll = self.con.execute(
-                "SELECT status, anonymous, revocable, ends_utc FROM polls WHERE poll_id=?", (poll_id,)).fetchone()
+                "SELECT status, anonymous, ends_utc FROM polls WHERE poll_id=?", (poll_id,)).fetchone()
             if poll is None:
                 return "unknown"
             if poll["status"] != "open" or datetime.fromisoformat(poll["ends_utc"]) <= self.clock.now():
@@ -217,23 +222,20 @@ class Storage:
             verdict = check_vote(voter_id, target_id, ids, self.has_voted(poll_id, voter_id))
             if verdict != "ok":
                 return verdict
-            keep_name = not poll["anonymous"]
-            keep_target = keep_name or poll["revocable"]
             self.con.execute("INSERT INTO voters (poll_id, voter_id, name, target_id) VALUES (?, ?, ?, ?)",
-                             (poll_id, voter_id, voter_name if keep_name else None,
-                              target_id if keep_target else None))
+                             (poll_id, voter_id, None if poll["anonymous"] else voter_name, target_id))
             self.con.execute("UPDATE candidates SET votes = votes + 1 WHERE poll_id=? AND uid=?",
                              (poll_id, target_id))
         return "ok"
 
     def ballot(self, poll_id: int, voter_id: int):
         """Отметка голосующего (name, target_id) или None, если человек не голосовал.
-        У анонимного опроса оба поля NULL."""
+        У анонимного опроса name всегда NULL, а target_id стирается при закрытии."""
         return self.con.execute("SELECT name, target_id FROM voters WHERE poll_id=? AND voter_id=?",
                                 (poll_id, voter_id)).fetchone()
 
-    def unvote(self, poll_id: int, voter_id: int, said_target: Optional[int] = None) -> str:
-        """Снимает голос одной транзакцией."""
+    def unvote(self, poll_id: int, voter_id: int) -> str:
+        """Снимает голос одной транзакцией: 'ok' / 'unknown' / 'closed' / 'not_voted' / 'no_record'."""
         with self.con:
             poll = self.con.execute(
                 "SELECT status, ends_utc FROM polls WHERE poll_id=?", (poll_id,)).fetchone()
@@ -244,14 +246,11 @@ class Storage:
             row = self.ballot(poll_id, voter_id)
             if row is None:
                 return "not_voted"
-            target = row["target_id"] if row["target_id"] is not None else said_target
-            if target is None:
-                return "anonymous"
             cur = self.con.execute(
                 "UPDATE candidates SET votes = votes - 1 WHERE poll_id=? AND uid=? AND votes > 0",
-                (poll_id, target))
+                (poll_id, row["target_id"]))
             if cur.rowcount != 1:
-                return "no_votes"
+                return "no_record"
             self.con.execute("DELETE FROM voters WHERE poll_id=? AND voter_id=?", (poll_id, voter_id))
         return "ok"
 

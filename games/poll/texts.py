@@ -1,6 +1,6 @@
 """Тексты опроса для игроков. Числа берутся из rules.py. Про Discord и БД ничего не знает."""
 from core.players import esc
-from .logic import chunk_lines, each_votes, plural_votes, summary
+from .logic import chunk_lines, each_votes, percent_text, plural_votes, summary
 from .rules import POLL_CONFIRM_SECONDS, POLL_DEFAULT_EMOJI, POLL_MESSAGE_LIMIT, POLL_PAGE_SIZE
 
 CLOSED_TEXT = "Этот опрос уже завершён."
@@ -89,3 +89,11 @@ def stats_line(s: dict, many: bool) -> str:
     if many:
         return f"{each_votes(s['top'])} · {s['percent']} у каждого"
     return f"{s['top']} {plural_votes(s['top'])} · {s['percent']}"
+
+def ranking_texts(title: str, ranking: list, limit: int = POLL_MESSAGE_LIMIT) -> list:
+    """Полный список получивших голоса. ranking - результат logic.voted_ranking()."""
+    total = sum(votes for _place, _c, votes in ranking)
+    lines = [f"## 📊 {title}", f"Все, кто получил голоса (всего голосов: {total}):", ""]
+    lines += [f"{place}. **{esc(c.name)}** - {votes} {plural_votes(votes)} ({percent_text(votes, total)})"
+              for place, c, votes in ranking]
+    return chunk_lines(lines, limit)

@@ -146,6 +146,19 @@ def winners_of(counts: dict) -> list:
         return []
     return sorted(uid for uid, n in counts.items() if n == top)
 
+def voted_ranking(candidates: list, counts: dict) -> list:
+    """[(место, Candidate, голосов)] - все, у кого есть хотя бы один голос: по убыванию голосов,
+    внутри равенства по алфавиту. При равенстве голосов место общее (1, 1, 3)."""
+    got = sorted((c for c in candidates if counts.get(c.uid, 0) > 0),
+                 key=lambda c: (-counts[c.uid], c.name.casefold(), c.uid))
+    out, place, prev = [], 0, None
+    for number, c in enumerate(got, start=1):
+        votes = counts[c.uid]
+        if votes != prev:
+            place, prev = number, votes
+        out.append((place, c, votes))
+    return out
+
 def summary(counts: dict) -> dict:
     """{'total': всего голосов, 'top': голосов у победителя(ей), 'winners': [ID], 'percent': строка}."""
     total = sum(counts.values())

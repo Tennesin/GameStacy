@@ -1,11 +1,12 @@
 """Консольные команды: -pollscript (список, импорт, удаление сценариев) и -poll (запуск, список, остановка)."""
+from datetime import datetime
 from pathlib import Path
-
 import discord
 
 from config import TZ
 from .logic import (
     CHANGE_HELP, DURATION_HELP, Candidate, merge_participants, parse_duration, parse_new_end,
+    percent_text, plural_votes, voted_ranking,
 )
 from .models import PollFormatError, PollScript
 from .rules import POLL_MAX_CANDIDATES
@@ -21,11 +22,14 @@ POLL_USAGE = ("Использование:\n"
               "  -poll ИМЯ_СЦЕНАРИЯ ID_канала СРОК   запустить опрос\n"
               f"      СРОК: {DURATION_HELP}\n"
               "  -poll list                          идущие опросы\n"
+              "  -poll list closed                   завершённые опросы\n"
               "  -poll stop ID_опроса                остановить опрос досрочно и объявить итоги\n"
               "  -poll ID_опроса time СРОК           изменить срок окончания идущего опроса\n"
               f"      СРОК: {CHANGE_HELP}\n"
               "  -poll ID_опроса remove ID_пользователя\n"
-              "                                      снять голос человека (только открытый опрос)")
+              "                                      снять голос человека (только идущий опрос)\n"
+              "  -poll ID_опроса results [post]      все, кто получил голоса (только завершённый опрос);\n"
+              "                                      post: опубликовать список в канале опроса")
 
 def _fmt(dt) -> str:
     return dt.astimezone(TZ).strftime("%d.%m.%Y %H:%M")
@@ -133,13 +137,15 @@ def console_pollscript(ctrl):
 
 # ---------- -poll ----------
 
-def _poll_list(ctrl):
-    rows = ctrl.db.active()
+def _poll_list(ctrl, closed: bool = False):
+    rows = ctrl.db.closed() if closed else ctrl.db.active()
     for g in rows:
         pid = g["poll_id"]
-        print(f"  #{pid:<4} «{g['title']}» · канал {g['channel_id']} · до {_fmt(Storage.ends_of(g))} · "
+        when = (f"закрыт {_fmt(datetime.fromisoformat(g['updated_utc']))}" if closed
+                else f"до {_fmt(Storage.ends_of(g))}")
+        print(f"  #{pid:<4} «{g['title']}» · канал {g['channel_id']} · {when} · "
               f"проголосовало {ctrl.db.voted_count(pid)} (кандидатов: {len(ctrl.db.counts(pid))})", flush=True)
-    print(f"Идущих опросов: {len(rows)}", flush=True)
+    print(f"{'Завершённых' if closed else 'Идущих'} опросов: {len(rows)}", flush=True)
 
 async def _poll_stop(bot, ctrl, args: list):
     if len(args) != 2 or not args[1].isdigit():
@@ -179,8 +185,7 @@ async def _poll_remove(bot, ctrl, args: list):
     if g["status"] != "open":
         print(f"⚠ Опрос #{pid} уже закрыт: снять голос нельзя.", flush=True)
         return
-    row = ctrl.db.ballot(pid, uid)
-    if row is None:
+    if not ctrl.db.has_voted(pid, uid):
         print(f"⚠ Пользователь {uid} в опросе #{pid} не голосовал.", flush=True)
         return
     ask = getattr(bot, "console_ask", None)
@@ -189,37 +194,62 @@ async def _poll_remove(bot, ctrl, args: list):
         return
 
     print(f"Опрос #{pid} «{g['title']}»: пользователь {uid} голосовал.", flush=True)
-    said_target = None
-    if row["target_id"] is None:                       # выбор не записан: спрашиваем
-        counts = ctrl.db.counts(pid)
-        options = [c for c in ctrl.db.candidates(pid) if counts[c.uid] > 0 and c.uid != uid]
-        if not options:
-            print("⚠ Нет кандидатов, у которых можно снять этот голос.", flush=True)
-            return
-        for n, c in enumerate(options, start=1):
-            print(f"  {n:>3}. {c.name} (@{c.username})", flush=True)
-        answer = await ask("За кого он голосовал? Номер из списка (пусто - отмена): ")
-        if not (answer.isdecimal() and 1 <= int(answer) <= len(options)):
-            print("Отменено: голос остался.", flush=True)
-            return
-        chosen = options[int(answer) - 1]
-        said_target = chosen.uid
-        question = f"Снять один голос у «{chosen.name}» и разрешить голосовать заново? (yes/no): "
-    else:
-        question = "Снять этот голос и разрешить голосовать заново? (yes/no): "
-
-    answer = await ask(question)
+    answer = await ask("Снять этот голос и разрешить голосовать заново? (yes/no): ")
     if answer.lower() != "yes":
         print("Отменено: голос остался.", flush=True)
         return
 
-    verdict = await ctrl.remove_vote(pid, uid, said_target)
+    verdict = await ctrl.remove_vote(pid, uid)
     if verdict == "ok":
         print("✔ Голос снят. Пользователь может проголосовать заново.", flush=True)
     elif verdict == "closed":
         print(f"⚠ Пока ждали ответ, опрос #{pid} закрылся: голос не снят.", flush=True)
     else:
-        print("⚠ Голос не снят: опрос изменился, пока ждали ответ.", flush=True)
+        print("⚠ Голос не снят: запись о нём изменилась или выбор не сохранён.", flush=True)
+
+async def _poll_results(bot, ctrl, args: list):
+    """args: [ID_опроса, "results", ("post")]."""
+    post = len(args) == 3 and args[2].lower() == "post"
+    if not args[0].isdigit() or not (len(args) == 2 or post):
+        print(POLL_USAGE, flush=True)
+        return
+    pid = int(args[0])
+    g = ctrl.db.get(pid)
+    if g is None:
+        print(f"⚠ Опроса #{pid} нет. Список завершённых: -poll list closed", flush=True)
+        return
+    if g["status"] == "open":
+        print(f"⚠ Опрос #{pid} ещё идёт (до {_fmt(Storage.ends_of(g))}): список доступен после завершения.",
+              flush=True)
+        return
+    if g["status"] != "closed":
+        print(f"⚠ Опрос #{pid} закрыт из-за ошибки и не считается завершённым.", flush=True)
+        return
+
+    ranking = voted_ranking(ctrl.db.candidates(pid), ctrl.db.counts(pid))
+    if not ranking:
+        print(f"В опросе #{pid} никто не проголосовал.", flush=True)
+        return
+    total = sum(votes for _place, _c, votes in ranking)
+    print(f"Опрос #{pid} «{g['title']}»: получили голоса {len(ranking)}, всего голосов {total}", flush=True)
+    for place, c, votes in ranking:
+        print(f"  {place:>3}. {c.name} (@{c.username}) - {votes} {plural_votes(votes)} "
+              f"({percent_text(votes, total)})", flush=True)
+    if not post:
+        return
+
+    ask = getattr(bot, "console_ask", None)
+    if ask is None:
+        print("⚠ Консоль не умеет задавать вопросы: обновите core/console.py.", flush=True)
+        return
+    answer = await ask("Опубликовать этот список в канале опроса? Его увидят все. (yes/no): ")
+    if answer.lower() != "yes":
+        print("Отменено: в канал ничего не отправлено.", flush=True)
+        return
+    if await ctrl.post_ranking(pid):
+        print("✔ Список опубликован.", flush=True)
+    else:
+        print("⚠ Не удалось опубликовать весь список (подробности в логе).", flush=True)
 
 async def _poll_time(bot, ctrl, args: list):
     """args: [ID_опроса, "time", СРОК...]."""
@@ -345,13 +375,15 @@ def console_poll(ctrl):
             return
         sub = args[0].lower()
         if sub == "list":
-            _poll_list(ctrl)
+            _poll_list(ctrl, len(args) > 1 and args[1].lower() == "closed")
         elif sub == "stop":
             await _poll_stop(bot, ctrl, args)
         elif len(args) >= 2 and args[1].lower() == "remove":
             await _poll_remove(bot, ctrl, args)
         elif len(args) >= 2 and args[1].lower() == "time":
             await _poll_time(bot, ctrl, args)
+        elif len(args) >= 2 and args[1].lower() == "results":
+            await _poll_results(bot, ctrl, args)
         else:
             await _poll_launch(bot, ctrl, args)
     return handler
